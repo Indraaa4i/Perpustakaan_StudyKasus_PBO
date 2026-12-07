@@ -20,7 +20,7 @@ public class MainFrame extends JFrame {
     private final JPanel contentPanel = new JPanel();
 
     public MainFrame() {
-        setTitle("Sistem Informasi Perpustakaan");
+        setTitle("Perpustakaan Kwitang");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setSize(1200, 720);
         setMinimumSize(new Dimension(1000, 600));
