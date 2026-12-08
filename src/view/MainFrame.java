@@ -3,98 +3,145 @@ package view;
 import config.DatabaseConfig;
 import controller.SirkulasiController;
 import dao.SirkulasiDAO;
+import model.MenuItem;
 import net.miginfocom.swing.MigLayout;
 import service.SirkulasiService;
+import view.buku.BukuPanel;
+import view.buku.KategoriPanel;
+import view.menu.PanelMenu;
 
 import javax.swing.*;
 import java.awt.*;
 import java.sql.Connection;
 
 /**
- * Frame Utama aplikasi Perpustakaan.
- * Struktur: Sidebar (kiri) + Header (atas) + Konten (tengah).
+ * Frame Utama aplikasi Perpustakaan Kawasan Kwitang.
+ * Struktur: Sidebar gelap (#1B2430) + Header putih + Area konten CardLayout (#F1F5F9).
  */
 public class MainFrame extends JFrame {
 
-    private static final Color SIDEBAR_BG = new Color(0x1E293B);
+    public static final String CARD_DASHBOARD = "DASHBOARD";
+    public static final String CARD_BUKU = "BUKU";
+    public static final String CARD_KATEGORI = "KATEGORI";
+    public static final String CARD_SIRKULASI = "SIRKULASI";
+
+    private static final Color SIDEBAR_BG = new Color(0x1B2430);
     private static final Color HEADER_BG = Color.WHITE;
     private static final Color CONTENT_BG = new Color(0xF1F5F9);
+    private static final Color BORDER_SOFT = new Color(0xE2E8F0);
 
-    private final JPanel sidebarPanel = new JPanel();
+    private final PanelMenu sidebarMenu = new PanelMenu();
     private final JPanel headerPanel = new JPanel();
-    private final JPanel contentPanel = new JPanel();
+    private final CardLayout cardLayout = new CardLayout();
+    private final JPanel contentPanel = new JPanel(cardLayout);
 
-    private final JLabel lblHeaderTitle = new JLabel("Dashboard");
+    private final JLabel lblHeaderTitle = new JLabel("Data Koleksi Buku");
+    private final JLabel lblPetugas = new JLabel("Petugas Perpustakaan");
+
+    private final DashboardPanel dashboardPanel = new DashboardPanel();
+    private final BukuPanel bukuPanel = new BukuPanel();
+    private final KategoriPanel kategoriPanel = new KategoriPanel();
+    private TransaksiSirkulasiPanel sirkulasiPanel;
 
     public MainFrame() {
-        setTitle("Perpustakaan Kwitang");
+        setTitle("Sistem Manajemen Perpustakaan — Kawasan Kwitang");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setSize(1200, 720);
-        setMinimumSize(new Dimension(1000, 600));
+        setSize(1240, 760);
+        setMinimumSize(new Dimension(1024, 620));
         setLocationRelativeTo(null);
 
         initPanels();
         initSidebarMenu();
 
-        // Root: sidebar di kiri, area utama di tengah
         JPanel root = new JPanel(new BorderLayout());
-        root.add(sidebarPanel, BorderLayout.WEST);
+        root.add(sidebarMenu, BorderLayout.WEST);
         root.add(createMainArea(), BorderLayout.CENTER);
         setContentPane(root);
+
+        showBuku();
     }
 
     private void initPanels() {
-        sidebarPanel.setLayout(new MigLayout("insets 16, gap 8, fillx, wrap 1", "[grow]", ""));
-        sidebarPanel.setBackground(SIDEBAR_BG);
-        sidebarPanel.setPreferredSize(new Dimension(240, 0));
+        sidebarMenu.setBackground(SIDEBAR_BG);
+        sidebarMenu.setPreferredSize(new Dimension(240, 0));
 
-        headerPanel.setLayout(new MigLayout("insets 16 24 16 24, fillx", "[grow]"));
+        headerPanel.setLayout(new MigLayout("insets 14 24, fillx", "[grow][]"));
         headerPanel.setBackground(HEADER_BG);
-        headerPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(0xE2E8F0)));
+        headerPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER_SOFT));
         headerPanel.setPreferredSize(new Dimension(0, 64));
 
         lblHeaderTitle.setFont(new Font("SansSerif", Font.BOLD, 16));
         lblHeaderTitle.setForeground(new Color(0x0F172A));
-        headerPanel.add(lblHeaderTitle, "growx");
 
-        contentPanel.setLayout(new MigLayout("insets 24, fill"));
+        lblPetugas.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblPetugas.setForeground(new Color(0x334155));
+        lblPetugas.setOpaque(true);
+        lblPetugas.setBackground(new Color(0xF1F5F9));
+        lblPetugas.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(BORDER_SOFT, 1, true),
+            BorderFactory.createEmptyBorder(6, 12, 6, 12)
+        ));
+
+        headerPanel.add(lblHeaderTitle, "growx");
+        headerPanel.add(lblPetugas);
+
         contentPanel.setBackground(CONTENT_BG);
+        contentPanel.add(dashboardPanel, CARD_DASHBOARD);
+        contentPanel.add(bukuPanel, CARD_BUKU);
+        contentPanel.add(kategoriPanel, CARD_KATEGORI);
     }
 
     private void initSidebarMenu() {
-        JLabel lblBrand = new JLabel("Perpustakaan Kwitang");
-        lblBrand.setFont(new Font("SansSerif", Font.BOLD, 15));
-        lblBrand.setForeground(Color.WHITE);
-        sidebarPanel.add(lblBrand, "gapbottom 12");
+        sidebarMenu.addMenu(new MenuItem("Dashboard", CARD_DASHBOARD, e -> showDashboard()));
 
-        JButton btnMenuSirkulasi = new JButton("Transaksi Sirkulasi");
-        btnMenuSirkulasi.setFocusPainted(false);
-        btnMenuSirkulasi.addActionListener(e -> showTransaksiSirkulasi());
-        sidebarPanel.add(btnMenuSirkulasi, "growx");
+        MenuItem menuDataBuku = new MenuItem("Data Buku", CARD_BUKU, e -> showBuku());
+        MenuItem menuKategori = new MenuItem("Kategori Koleksi", CARD_KATEGORI, e -> showKategori());
+        sidebarMenu.addMenu(new MenuItem("Koleksi Buku", null, null, menuDataBuku, menuKategori));
+
+        sidebarMenu.addMenu(new MenuItem("Transaksi Sirkulasi", CARD_SIRKULASI, e -> showTransaksiSirkulasi()));
+    }
+
+    public void showDashboard() {
+        switchCard(CARD_DASHBOARD, "Dashboard");
+    }
+
+    public void showBuku() {
+        switchCard(CARD_BUKU, "Koleksi Buku — Data Buku");
+    }
+
+    public void showKategori() {
+        switchCard(CARD_KATEGORI, "Koleksi Buku — Kategori Koleksi");
     }
 
     public void showTransaksiSirkulasi() {
-        try {
-            Connection conn = DatabaseConfig.getConnection();
-            SirkulasiDAO dao = new SirkulasiDAO(conn);
-            SirkulasiService service = new SirkulasiService(conn, dao);
+        if (sirkulasiPanel == null) {
+            try {
+                Connection conn = DatabaseConfig.getConnection();
+                SirkulasiDAO dao = new SirkulasiDAO(conn);
+                SirkulasiService service = new SirkulasiService(conn, dao);
 
-            TransaksiSirkulasiPanel panel = new TransaksiSirkulasiPanel();
-            new SirkulasiController(service, panel);
+                TransaksiSirkulasiPanel panel = new TransaksiSirkulasiPanel();
+                new SirkulasiController(service, panel);
 
-            lblHeaderTitle.setText("Transaksi Sirkulasi");
-            contentPanel.removeAll();
-            contentPanel.add(panel, "grow, push");
-            contentPanel.revalidate();
-            contentPanel.repaint();
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(
-                this,
-                "Gagal memuat modul Transaksi Sirkulasi: " + ex.getMessage(),
-                "Error",
-                JOptionPane.ERROR_MESSAGE
-            );
+                sirkulasiPanel = panel;
+                contentPanel.add(sirkulasiPanel, CARD_SIRKULASI);
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(
+                    this,
+                    "Gagal memuat modul Transaksi Sirkulasi: " + ex.getMessage(),
+                    "Error",
+                    JOptionPane.ERROR_MESSAGE
+                );
+                return;
+            }
         }
+        switchCard(CARD_SIRKULASI, "Transaksi Sirkulasi");
+    }
+
+    private void switchCard(String cardName, String headerTitle) {
+        lblHeaderTitle.setText(headerTitle);
+        sidebarMenu.setActiveMenu(cardName);
+        cardLayout.show(contentPanel, cardName);
     }
 
     private JPanel createMainArea() {
@@ -102,5 +149,13 @@ public class MainFrame extends JFrame {
         main.add(headerPanel, BorderLayout.NORTH);
         main.add(contentPanel, BorderLayout.CENTER);
         return main;
+    }
+
+    public BukuPanel getBukuPanel() {
+        return bukuPanel;
+    }
+
+    public KategoriPanel getKategoriPanel() {
+        return kategoriPanel;
     }
 }
