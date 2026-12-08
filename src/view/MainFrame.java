@@ -6,9 +6,12 @@ import dao.SirkulasiDAO;
 import model.MenuItem;
 import net.miginfocom.swing.MigLayout;
 import service.SirkulasiService;
+import view.anggota.PanelAnggota;
 import view.buku.BukuPanel;
 import view.buku.KategoriPanel;
 import view.menu.PanelMenu;
+import view.petugas.PanelJadwalShift;
+import view.petugas.PanelPetugas;
 
 import javax.swing.*;
 import java.awt.*;
@@ -23,6 +26,9 @@ public class MainFrame extends JFrame {
     public static final String CARD_DASHBOARD = "DASHBOARD";
     public static final String CARD_BUKU = "BUKU";
     public static final String CARD_KATEGORI = "KATEGORI";
+    public static final String CARD_ANGGOTA = "ANGGOTA";
+    public static final String CARD_PETUGAS = "PETUGAS";
+    public static final String CARD_JADWAL_SHIFT = "JADWAL_SHIFT";
     public static final String CARD_SIRKULASI = "SIRKULASI";
 
     private static final Color SIDEBAR_BG = new Color(0x1B2430);
@@ -41,6 +47,9 @@ public class MainFrame extends JFrame {
     private final DashboardPanel dashboardPanel = new DashboardPanel();
     private final BukuPanel bukuPanel = new BukuPanel();
     private final KategoriPanel kategoriPanel = new KategoriPanel();
+    private final PanelAnggota anggotaPanel = new PanelAnggota();
+    private final PanelPetugas petugasPanel = new PanelPetugas();
+    private final PanelJadwalShift jadwalShiftPanel = new PanelJadwalShift();
     private TransaksiSirkulasiPanel sirkulasiPanel;
 
     public MainFrame() {
@@ -89,6 +98,9 @@ public class MainFrame extends JFrame {
         contentPanel.add(dashboardPanel, CARD_DASHBOARD);
         contentPanel.add(bukuPanel, CARD_BUKU);
         contentPanel.add(kategoriPanel, CARD_KATEGORI);
+        contentPanel.add(anggotaPanel, CARD_ANGGOTA);
+        contentPanel.add(petugasPanel, CARD_PETUGAS);
+        contentPanel.add(jadwalShiftPanel, CARD_JADWAL_SHIFT);
     }
 
     private void initSidebarMenu() {
@@ -97,6 +109,12 @@ public class MainFrame extends JFrame {
         MenuItem menuDataBuku = new MenuItem("Data Buku", CARD_BUKU, e -> showBuku());
         MenuItem menuKategori = new MenuItem("Kategori Koleksi", CARD_KATEGORI, e -> showKategori());
         sidebarMenu.addMenu(new MenuItem("Koleksi Buku", null, null, menuDataBuku, menuKategori));
+
+        sidebarMenu.addMenu(new MenuItem("Data Anggota", CARD_ANGGOTA, e -> showAnggota()));
+
+        MenuItem menuDataPetugas = new MenuItem("Data Petugas", CARD_PETUGAS, e -> showPetugas());
+        MenuItem menuJadwalShift = new MenuItem("Jadwal Shift", CARD_JADWAL_SHIFT, e -> showJadwalShift());
+        sidebarMenu.addMenu(new MenuItem("Manajemen Petugas", null, null, menuDataPetugas, menuJadwalShift));
 
         sidebarMenu.addMenu(new MenuItem("Transaksi Sirkulasi", CARD_SIRKULASI, e -> showTransaksiSirkulasi()));
     }
@@ -111,6 +129,18 @@ public class MainFrame extends JFrame {
 
     public void showKategori() {
         switchCard(CARD_KATEGORI, "Koleksi Buku — Kategori Koleksi");
+    }
+
+    public void showAnggota() {
+        switchCard(CARD_ANGGOTA, "Manajemen Anggota — Data Anggota");
+    }
+
+    public void showPetugas() {
+        switchCard(CARD_PETUGAS, "Manajemen Petugas — Data Petugas");
+    }
+
+    public void showJadwalShift() {
+        switchCard(CARD_JADWAL_SHIFT, "Manajemen Petugas — Jadwal Shift");
     }
 
     public void showTransaksiSirkulasi() {
@@ -157,5 +187,17 @@ public class MainFrame extends JFrame {
 
     public KategoriPanel getKategoriPanel() {
         return kategoriPanel;
+    }
+
+    public PanelAnggota getAnggotaPanel() {
+        return anggotaPanel;
+    }
+
+    public PanelPetugas getPetugasPanel() {
+        return petugasPanel;
+    }
+
+    public PanelJadwalShift getJadwalShiftPanel() {
+        return jadwalShiftPanel;
     }
 }

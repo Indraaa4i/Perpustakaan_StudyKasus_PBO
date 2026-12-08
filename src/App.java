@@ -1,16 +1,25 @@
 import com.formdev.flatlaf.FlatLightLaf;
 import config.DatabaseConfig;
+import controller.AnggotaController;
 import controller.BukuController;
+import controller.JadwalShiftController;
 import controller.KategoriController;
+import controller.PetugasController;
+import dao.AnggotaDAO;
 import dao.BukuDAO;
+import dao.JadwalShiftDAO;
 import dao.KategoriDAO;
+import dao.PetugasDAO;
 import java.sql.Connection;
 import java.sql.SQLException;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import service.AnggotaService;
 import service.BukuService;
+import service.JadwalShiftService;
 import service.KategoriService;
+import service.PetugasService;
 import view.MainFrame;
 
 public class App {
@@ -29,12 +38,21 @@ public class App {
                 Connection conn = DatabaseConfig.getConnection();
                 KategoriDAO kategoriDAO = new KategoriDAO(conn);
                 BukuDAO bukuDAO = new BukuDAO(conn);
+                AnggotaDAO anggotaDAO = new AnggotaDAO(conn);
+                PetugasDAO petugasDAO = new PetugasDAO(conn);
+                JadwalShiftDAO jadwalShiftDAO = new JadwalShiftDAO(conn);
 
                 KategoriService kategoriService = new KategoriService(kategoriDAO);
                 BukuService bukuService = new BukuService(bukuDAO);
+                AnggotaService anggotaService = new AnggotaService(anggotaDAO);
+                PetugasService petugasService = new PetugasService(petugasDAO);
+                JadwalShiftService jadwalShiftService = new JadwalShiftService(jadwalShiftDAO, petugasDAO);
 
                 new KategoriController(kategoriService, frame.getKategoriPanel());
                 new BukuController(bukuService, kategoriService, frame.getBukuPanel());
+                new AnggotaController(anggotaService, frame.getAnggotaPanel());
+                new PetugasController(petugasService, frame.getPetugasPanel());
+                new JadwalShiftController(jadwalShiftService, frame.getJadwalShiftPanel());
             } catch (SQLException ex) {
                 JOptionPane.showMessageDialog(
                     frame,
