@@ -6,16 +6,20 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import model.Buku;
 
 public class BukuDAO {
     private final Connection conn;
 
     public BukuDAO(Connection conn) {
-        this.conn = conn;
+        this.conn = Objects.requireNonNull(conn, "Koneksi database tidak boleh null.");
     }
 
     public List<Buku> searchAndPaginate(String keyword, Integer idKategori, int limit, int offset) throws SQLException {
+        int safeLimit = Math.max(1, limit);
+        int safeOffset = Math.max(0, offset);
+
         List<Buku> list = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
             "SELECT b.id, b.id_kategori, k.nama_kategori, b.isbn, b.judul, b.penulis, " +
@@ -37,8 +41,8 @@ public class BukuDAO {
         }
 
         sql.append("ORDER BY b.id ASC LIMIT ? OFFSET ?");
-        params.add(limit);
-        params.add(offset);
+        params.add(safeLimit);
+        params.add(safeOffset);
 
         try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             for (int i = 0; i < params.size(); i++) {
@@ -69,14 +73,7 @@ public class BukuDAO {
         String sql = "INSERT INTO buku (id_kategori, isbn, judul, penulis, penerbit, tahun_terbit, stok, active) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, b.getIdKategori());
-            ps.setString(2, b.getIsbn());
-            ps.setString(3, b.getJudul());
-            ps.setString(4, b.getPenulis());
-            ps.setString(5, b.getPenerbit());
-            ps.setInt(6, b.getTahunTerbit());
-            ps.setInt(7, b.getStok());
-            ps.setInt(8, b.isAktif() ? 1 : 0);
+            bindBukuParams(ps, b);
             return ps.executeUpdate() > 0;
         }
     }
@@ -85,14 +82,7 @@ public class BukuDAO {
         String sql = "UPDATE buku SET id_kategori = ?, isbn = ?, judul = ?, penulis = ?, " +
                      "penerbit = ?, tahun_terbit = ?, stok = ?, active = ? WHERE id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, b.getIdKategori());
-            ps.setString(2, b.getIsbn());
-            ps.setString(3, b.getJudul());
-            ps.setString(4, b.getPenulis());
-            ps.setString(5, b.getPenerbit());
-            ps.setInt(6, b.getTahunTerbit());
-            ps.setInt(7, b.getStok());
-            ps.setInt(8, b.isAktif() ? 1 : 0);
+            bindBukuParams(ps, b);
             ps.setLong(9, b.getId());
             return ps.executeUpdate() > 0;
         }
@@ -104,5 +94,16 @@ public class BukuDAO {
             ps.setLong(1, id);
             return ps.executeUpdate() > 0;
         }
+    }
+
+    private void bindBukuParams(PreparedStatement ps, Buku b) throws SQLException {
+        ps.setInt(1, b.getIdKategori());
+        ps.setString(2, b.getIsbn());
+        ps.setString(3, b.getJudul());
+        ps.setString(4, b.getPenulis());
+        ps.setString(5, b.getPenerbit());
+        ps.setInt(6, b.getTahunTerbit());
+        ps.setInt(7, b.getStok());
+        ps.setInt(8, b.isAktif() ? 1 : 0);
     }
 }

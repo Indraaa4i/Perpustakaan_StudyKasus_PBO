@@ -6,13 +6,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import model.Kategori;
 
 public class KategoriDAO {
     private final Connection conn;
 
     public KategoriDAO(Connection conn) {
-        this.conn = conn;
+        this.conn = Objects.requireNonNull(conn, "Koneksi database tidak boleh null.");
     }
 
     public List<Kategori> findAll() throws SQLException {
@@ -35,9 +36,7 @@ public class KategoriDAO {
     public boolean insert(Kategori k) throws SQLException {
         String sql = "INSERT INTO kategori (kode_kategori, nama_kategori, rak_lokasi) VALUES (?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, k.getKodeKategori());
-            ps.setString(2, k.getNamaKategori());
-            ps.setString(3, k.getRakLokasi());
+            bindKategoriParams(ps, k);
             return ps.executeUpdate() > 0;
         }
     }
@@ -45,9 +44,7 @@ public class KategoriDAO {
     public boolean update(Kategori k) throws SQLException {
         String sql = "UPDATE kategori SET kode_kategori = ?, nama_kategori = ?, rak_lokasi = ? WHERE id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, k.getKodeKategori());
-            ps.setString(2, k.getNamaKategori());
-            ps.setString(3, k.getRakLokasi());
+            bindKategoriParams(ps, k);
             ps.setInt(4, k.getId());
             return ps.executeUpdate() > 0;
         }
@@ -59,5 +56,11 @@ public class KategoriDAO {
             ps.setInt(1, id);
             return ps.executeUpdate() > 0;
         }
+    }
+
+    private void bindKategoriParams(PreparedStatement ps, Kategori k) throws SQLException {
+        ps.setString(1, k.getKodeKategori());
+        ps.setString(2, k.getNamaKategori());
+        ps.setString(3, k.getRakLokasi());
     }
 }
