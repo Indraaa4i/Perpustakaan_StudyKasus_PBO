@@ -108,4 +108,10 @@ public class Buku {
     public void setAktif(boolean aktif) {
         this.aktif = aktif;
     }
+
+    @Override
+    public String toString() {
+        return judul != null ? judul : "";
+    }
 }
+
