@@ -56,7 +56,7 @@ public class MainFrame extends JFrame {
         setTitle("Sistem Manajemen Perpustakaan — Kawasan Kwitang");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setSize(1240, 760);
-        setMinimumSize(new Dimension(1024, 620));
+        setMinimumSize(new Dimension(780, 560));
         setLocationRelativeTo(null);
 
         initPanels();
@@ -73,10 +73,12 @@ public class MainFrame extends JFrame {
     private void initPanels() {
         sidebarMenu.setBackground(SIDEBAR_BG);
         sidebarMenu.setPreferredSize(new Dimension(240, 0));
+        sidebarMenu.setMinimumSize(new Dimension(200, 0));
 
-        headerPanel.setLayout(new MigLayout("insets 14 24, fillx", "[grow][]"));
+        headerPanel.setLayout(new MigLayout("insets 12 24, fill, hidemode 3", "[grow, fill, 0::][pref!]", "[center]"));
         headerPanel.setBackground(HEADER_BG);
         headerPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER_SOFT));
+        headerPanel.setMinimumSize(new Dimension(0, 60));
         headerPanel.setPreferredSize(new Dimension(0, 64));
 
         lblHeaderTitle.setFont(new Font("SansSerif", Font.BOLD, 16));
@@ -91,8 +93,8 @@ public class MainFrame extends JFrame {
             BorderFactory.createEmptyBorder(6, 12, 6, 12)
         ));
 
-        headerPanel.add(lblHeaderTitle, "growx");
-        headerPanel.add(lblPetugas);
+        headerPanel.add(lblHeaderTitle, "growx, wmin 0, shrinkprio 200, aligny center");
+        headerPanel.add(lblPetugas, "gapleft 12, shrink 0, aligny center");
 
         contentPanel.setBackground(CONTENT_BG);
         contentPanel.add(dashboardPanel, CARD_DASHBOARD);

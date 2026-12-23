@@ -5,6 +5,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Frame;
+import java.awt.Insets;
 import java.awt.event.KeyEvent;
 import java.util.Collections;
 import java.util.List;
@@ -32,6 +33,12 @@ public class BukuFormDialog extends JDialog {
     private static final Color TEXT_MUTED = new Color(0x64748B);
     private static final Color ACCENT_PRIMARY = new Color(0x2563EB);
 
+    private static final int CONTROL_HEIGHT = 36;
+    private static final int DIALOG_MIN_WIDTH = 480;
+    private static final int DIALOG_PREF_WIDTH = 550;
+    private static final int DIALOG_MAX_WIDTH = 880;
+    private static final int DIALOG_MAX_HEIGHT = 720;
+
     private final List<Kategori> daftarKategori;
     private final JComboBox<Kategori> cmbKategori = new JComboBox<>();
     private final JTextField txtIsbn = new JTextField(20);
@@ -55,17 +62,17 @@ public class BukuFormDialog extends JDialog {
         initializeUI();
         setupEventHandler();
         loadInitializeData();
-
-        setMinimumSize(new Dimension(520, 0));
-        pack();
-        setLocationRelativeTo(owner);
+        configureDialogBounds(owner);
     }
 
     private void initializeUI() {
+        setResizable(true);
         setLayout(new MigLayout("fill, wrap 1, insets 0, gap 0", "[grow, fill]", "[][grow, fill][]"));
 
+        String hSpec = "h " + CONTROL_HEIGHT + ":" + CONTROL_HEIGHT + ":" + CONTROL_HEIGHT + ", aligny center";
+
         // Header dialog
-        JPanel header = new JPanel(new MigLayout("wrap 1, insets 16 24, gap 0 2", "[grow, fill]"));
+        JPanel header = new JPanel(new MigLayout("wrap 1, insets 16 24, gap 0 2, fillx", "[grow, fill]"));
         header.setBackground(BG_HEADER);
         header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER_SOFT));
 
@@ -77,13 +84,13 @@ public class BukuFormDialog extends JDialog {
         lblSub.setFont(new Font("SansSerif", Font.PLAIN, 12));
         lblSub.setForeground(TEXT_MUTED);
 
-        header.add(lblTitle);
-        header.add(lblSub);
+        header.add(lblTitle, "growx, wmin 0");
+        header.add(lblSub, "growx, wmin 0");
 
-        // Form body dengan column constraint di level MigLayout
+        // Form body responsif dengan label sejajar dan input growx/fill
         JPanel formBody = new JPanel(new MigLayout(
-            "wrap 2, insets 20 24, gap 12 10, fillx",
-            "[right, 105!][grow, fill]"
+            "wrap 2, insets 20 24, gap 14 10, fillx",
+            "[right, 110!][grow, fill, 200::]"
         ));
         formBody.setBackground(BG_BODY);
 
@@ -93,49 +100,47 @@ public class BukuFormDialog extends JDialog {
         configureTextField(txtPenerbit, "Nama penerbit");
         txtTahun.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "2024");
         txtStok.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "1");
+
         chkAktif.setOpaque(false);
+        chkAktif.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        chkAktif.setForeground(TEXT_PRIMARY);
 
-        formBody.add(new JLabel("Kategori:"));
-        formBody.add(cmbKategori);
+        formBody.add(createFormLabel("Kategori:"), "aligny center");
+        formBody.add(cmbKategori, "growx, wmin 160, wmax 100%, " + hSpec);
 
-        formBody.add(new JLabel("ISBN:"));
-        formBody.add(txtIsbn);
+        formBody.add(createFormLabel("ISBN:"), "aligny center");
+        formBody.add(txtIsbn, "growx, wmin 160, " + hSpec);
 
-        formBody.add(new JLabel("Judul Buku:"));
-        formBody.add(txtJudul);
+        formBody.add(createFormLabel("Judul Buku:"), "aligny center");
+        formBody.add(txtJudul, "growx, wmin 160, " + hSpec);
 
-        formBody.add(new JLabel("Penulis:"));
-        formBody.add(txtPenulis);
+        formBody.add(createFormLabel("Penulis:"), "aligny center");
+        formBody.add(txtPenulis, "growx, wmin 160, " + hSpec);
 
-        formBody.add(new JLabel("Penerbit:"));
-        formBody.add(txtPenerbit);
+        formBody.add(createFormLabel("Penerbit:"), "aligny center");
+        formBody.add(txtPenerbit, "growx, wmin 160, " + hSpec);
 
-        formBody.add(new JLabel("Tahun Terbit:"));
-        formBody.add(txtTahun, "split 3, growx");
-        formBody.add(new JLabel("Stok:"), "gapleft 12");
-        formBody.add(txtStok, "growx");
+        formBody.add(createFormLabel("Tahun Terbit:"), "aligny center");
+        formBody.add(txtTahun, "split 3, growx, sg numericField, wmin 75, " + hSpec);
+        formBody.add(createFormLabel("Stok:"), "gapleft 16, shrink 0, aligny center");
+        formBody.add(txtStok, "growx, sg numericField, wmin 75, " + hSpec);
 
-        formBody.add(new JLabel("Status:"));
-        formBody.add(chkAktif);
+        formBody.add(createFormLabel("Status:"), "aligny center");
+        formBody.add(chkAktif, "h 32!, aligny center");
 
-        // Footer tombol aksi
-        btnSimpan.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
-        btnSimpan.setBackground(ACCENT_PRIMARY);
-        btnSimpan.setForeground(Color.WHITE);
-        btnSimpan.setFocusPainted(false);
+        // Footer tombol aksi konsisten
+        stylePrimaryButton(btnSimpan, ACCENT_PRIMARY, Color.WHITE);
+        styleSecondaryButton(btnBatal);
 
-        btnBatal.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
-        btnBatal.setFocusPainted(false);
-
-        JPanel footer = new JPanel(new MigLayout("insets 12 24, gap 8 0, fillx", "push[][]"));
+        JPanel footer = new JPanel(new MigLayout("insets 12 24, gap 10 0, fillx", "push[pref!][pref!]"));
         footer.setBackground(BG_HEADER);
         footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER_SOFT));
-        footer.add(btnBatal);
-        footer.add(btnSimpan);
+        footer.add(btnBatal, "wmin 96, " + hSpec);
+        footer.add(btnSimpan, "wmin 110, " + hSpec);
 
-        add(header);
-        add(formBody);
-        add(footer);
+        add(header, "growx");
+        add(formBody, "grow, push");
+        add(footer, "growx");
 
         getRootPane().setDefaultButton(btnSimpan);
     }
@@ -179,11 +184,6 @@ public class BukuFormDialog extends JDialog {
         }
     }
 
-    private void configureTextField(JTextField field, String placeholder) {
-        field.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
-        field.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, true);
-    }
-
     private void simpanData() {
         try {
             Kategori kategoriDipilih = (Kategori) cmbKategori.getSelectedItem();
@@ -218,4 +218,41 @@ public class BukuFormDialog extends JDialog {
 
     public boolean isSaved() { return saved; }
     public Buku getBuku() { return bukuEdit; }
+
+    private void configureDialogBounds(Frame owner) {
+        pack();
+        Dimension packed = getSize();
+        int minHeight = packed.height;
+        int initialWidth = Math.max(DIALOG_PREF_WIDTH, packed.width);
+        setMinimumSize(new Dimension(DIALOG_MIN_WIDTH, minHeight));
+        setMaximumSize(new Dimension(DIALOG_MAX_WIDTH, Math.max(DIALOG_MAX_HEIGHT, minHeight)));
+        setSize(new Dimension(initialWidth, minHeight));
+        setLocationRelativeTo(owner);
+    }
+
+    private JLabel createFormLabel(String text) {
+        JLabel lbl = new JLabel(text);
+        lbl.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lbl.setForeground(TEXT_PRIMARY);
+        return lbl;
+    }
+
+    private void configureTextField(JTextField field, String placeholder) {
+        field.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
+        field.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, true);
+    }
+
+    private void stylePrimaryButton(JButton btn, Color bg, Color fg) {
+        btn.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
+        btn.setBackground(bg);
+        btn.setForeground(fg);
+        btn.setFocusPainted(false);
+        btn.setMargin(new Insets(0, 14, 0, 14));
+    }
+
+    private void styleSecondaryButton(JButton btn) {
+        btn.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
+        btn.setFocusPainted(false);
+        btn.setMargin(new Insets(0, 14, 0, 14));
+    }
 }
