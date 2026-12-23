@@ -1,140 +1,246 @@
 package controller;
 
-import java.sql.SQLException;
-import java.util.List;
-import javax.swing.JOptionPane;
 import model.Petugas;
-import service.PetugasService;
-import view.petugas.PanelPetugas;
+import network.RealtimeWebSocketClient;
+import util.PasswordUtil;
+import util.ReportExporter;
+import view.PanelPetugas;
+
+import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import java.io.File;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public class PetugasController {
-    private final PetugasService petugasService;
-    private final PanelPetugas panel;
+    private final PanelPetugas view;
+    private final Supplier<List<Petugas>> onLoadAllCallback;
+    private final Consumer<Petugas> onSaveCallback;
+    private final Consumer<Integer> onDeleteCallback;
 
-    public PetugasController(PetugasService petugasService, PanelPetugas panel) {
-        this.petugasService = petugasService;
-        this.panel = panel;
-        setupEventHandler();
-        muatData();
+    private RealtimeWebSocketClient wsClient;
+    private List<Petugas> cachedData = new ArrayList<>();
+    private int selectedId = 0;
+    private String selectedPasswordHash = "";
+
+    public PetugasController(
+            PanelPetugas view,
+            Supplier<List<Petugas>> onLoadAllCallback,
+            Consumer<Petugas> onSaveCallback,
+            Consumer<Integer> onDeleteCallback
+    ) {
+        this.view = view;
+        this.onLoadAllCallback = onLoadAllCallback;
+        this.onSaveCallback = onSaveCallback;
+        this.onDeleteCallback = onDeleteCallback;
+        initEvents();
+        initRealtimeSync();
+        muatDataTabel();
     }
 
-    private void setupEventHandler() {
-        panel.getBtnSimpan().addActionListener(e -> simpanPetugas());
-        panel.getBtnReset().addActionListener(e -> panel.clearForm());
-        panel.getBtnCari().addActionListener(e -> muatData());
-        panel.getTxtCari().addActionListener(e -> muatData());
-        panel.getCmbFilterStatus().addActionListener(e -> muatData());
-        panel.getBtnHapus().addActionListener(e -> hapusPetugas());
-        panel.getBtnValidasi().addActionListener(e -> validasiAkun());
+    private void initEvents() {
+        view.btnSimpan.addActionListener(e -> simpanAtauPerbarui());
+        view.btnHapus.addActionListener(e -> hapusTerpilih());
+        view.btnReset.addActionListener(e -> resetForm());
+        view.btnExportCsv.addActionListener(e -> exportCsv());
 
-        panel.getTablePetugas().getSelectionModel().addListSelectionListener(e -> {
+        view.tblPetugas.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
-                int row = panel.getTablePetugas().getSelectedRow();
-                if (row >= 0) {
-                    panel.isiFormDariBaris(row);
-                }
+                pilihBaris();
+            }
+        });
+
+        view.txtCari.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                terapkanFilter();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                terapkanFilter();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                terapkanFilter();
             }
         });
     }
 
-    public void muatData() {
-        try {
-            List<Petugas> list = petugasService.cariPetugas(panel.getKeyword(), panel.getFilterStatus());
-            panel.setDataPetugas(list);
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(panel,
-                    "Gagal memuat data petugas: " + ex.getMessage(),
-                    "Error Database", JOptionPane.ERROR_MESSAGE);
+    private void simpanAtauPerbarui() {
+        String nama = view.txtNama.getText().trim();
+        String username = view.txtUsername.getText().trim();
+        String rawPassword = new String(view.txtPassword.getPassword()).trim();
+        String shift = String.valueOf(view.cmbShift.getSelectedItem());
+
+        if (nama.isEmpty() || username.isEmpty()) {
+            JOptionPane.showMessageDialog(view, "Nama dan username petugas wajib diisi.");
+            return;
         }
-    }
-
-    private void simpanPetugas() {
-        try {
-            Petugas p = panel.getFormPetugas();
-            boolean ubah = p.getId() > 0;
-            String password = panel.getPasswordInput();
-
-            boolean berhasil = ubah
-                    ? petugasService.ubahPetugas(p, password)
-                    : petugasService.tambahPetugas(p, password);
-
-            if (berhasil) {
-                JOptionPane.showMessageDialog(panel,
-                        ubah ? "Data petugas berhasil diperbarui." : "Data petugas berhasil ditambahkan.");
-                panel.clearForm();
-                muatData();
-            }
-        } catch (IllegalArgumentException | IllegalStateException ex) {
-            JOptionPane.showMessageDialog(panel, ex.getMessage(),
-                    "Validasi Data", JOptionPane.WARNING_MESSAGE);
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(panel,
-                    "Gagal menyimpan petugas: " + ex.getMessage(),
-                    "Error Database", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    private void hapusPetugas() {
-        Petugas p = panel.getSelectedPetugas();
-        if (p == null) {
-            JOptionPane.showMessageDialog(panel, "Pilih petugas yang akan dihapus terlebih dahulu.");
+        if (selectedId == 0 && rawPassword.isEmpty()) {
+            JOptionPane.showMessageDialog(view, "Password wajib diisi untuk petugas baru.");
             return;
         }
 
-        int konfirmasi = JOptionPane.showConfirmDialog(
-                panel,
-                "Yakin ingin menghapus petugas " + p.getNama() + " (" + p.getUsername() + ")?",
-                "Konfirmasi Hapus",
-                JOptionPane.YES_NO_OPTION
+        String passwordHash = !rawPassword.isEmpty()
+                ? PasswordUtil.hashPassword(rawPassword)
+                : selectedPasswordHash;
+
+        Petugas petugas = new Petugas(
+                selectedId,
+                nama,
+                username,
+                passwordHash,
+                shift,
+                view.chkAktif.isSelected()
         );
-        if (konfirmasi != JOptionPane.YES_OPTION) {
-            return;
-        }
 
         try {
-            if (petugasService.hapusPetugas(p.getId())) {
-                JOptionPane.showMessageDialog(panel, "Data petugas berhasil dihapus.");
-                panel.clearForm();
-                muatData();
-            }
-        } catch (IllegalStateException ex) {
-            JOptionPane.showMessageDialog(panel, ex.getMessage(),
-                    "Tidak Dapat Menghapus", JOptionPane.WARNING_MESSAGE);
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(panel,
-                    "Gagal menghapus petugas: " + ex.getMessage(),
-                    "Error Database", JOptionPane.ERROR_MESSAGE);
+            onSaveCallback.accept(petugas);
+            String event = (selectedId == 0) ? "create" : "update";
+            broadcastEntityChange("petugas", event, petugas.getId());
+            JOptionPane.showMessageDialog(view, "Data petugas berhasil disimpan.");
+            resetForm();
+            muatDataTabel();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(view, "Gagal menyimpan petugas: " + ex.getMessage());
         }
     }
 
-    private void validasiAkun() {
-        Petugas form = panel.getFormPetugas();
-        String username = form.getUsername();
-        String password = panel.getPasswordInput();
-
-        if (username == null || username.isBlank() || password == null || password.isBlank()) {
-            JOptionPane.showMessageDialog(panel,
-                    "Isi username dan password pada form untuk melakukan validasi akun.",
-                    "Validasi Akun", JOptionPane.INFORMATION_MESSAGE);
+    private void hapusTerpilih() {
+        if (selectedId <= 0) {
+            JOptionPane.showMessageDialog(view, "Pilih baris petugas terlebih dahulu.");
             return;
         }
-
-        try {
-            Petugas p = petugasService.validasiAkun(username, password);
-            JOptionPane.showMessageDialog(panel,
-                    "Akun valid.\nID Petugas: " + p.getId()
-                    + "\nNama: " + p.getNama()
-                    + "\nUsername: " + p.getUsername()
-                    + "\nShift: " + p.getShift()
-                    + "\nStatus: " + p.getStatusText(),
-                    "Validasi Akun Berhasil", JOptionPane.INFORMATION_MESSAGE);
-        } catch (IllegalArgumentException | IllegalStateException ex) {
-            JOptionPane.showMessageDialog(panel, ex.getMessage(),
-                    "Validasi Akun Gagal", JOptionPane.WARNING_MESSAGE);
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(panel,
-                    "Gagal memvalidasi akun: " + ex.getMessage(),
-                    "Error Database", JOptionPane.ERROR_MESSAGE);
+        int confirm = JOptionPane.showConfirmDialog(
+                view, "Hapus data petugas terpilih?", "Konfirmasi", JOptionPane.YES_NO_OPTION
+        );
+        if (confirm == JOptionPane.YES_OPTION) {
+            try {
+                int idToDelete = selectedId;
+                onDeleteCallback.accept(idToDelete);
+                broadcastEntityChange("petugas", "delete", idToDelete);
+                JOptionPane.showMessageDialog(view, "Data petugas berhasil dihapus.");
+                resetForm();
+                muatDataTabel();
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(view, "Gagal menghapus petugas: " + ex.getMessage());
+            }
         }
+    }
+
+    private void exportCsv() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setSelectedFile(new File("laporan_petugas.csv"));
+        if (chooser.showSaveDialog(view) == JFileChooser.APPROVE_OPTION) {
+            try {
+                ReportExporter.exportTableToCSV(view.tblPetugas, chooser.getSelectedFile());
+                JOptionPane.showMessageDialog(view, "Laporan CSV petugas berhasil disimpan.");
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(view, "Gagal export CSV: " + ex.getMessage());
+            }
+        }
+    }
+
+    private void pilihBaris() {
+        int row = view.tblPetugas.getSelectedRow();
+        if (row < 0) {
+            return;
+        }
+        selectedId = Integer.parseInt(view.tableModel.getValueAt(row, 0).toString());
+        view.txtNama.setText(nullSafe(view.tableModel.getValueAt(row, 1)));
+        view.txtUsername.setText(nullSafe(view.tableModel.getValueAt(row, 2)));
+        view.cmbShift.setSelectedItem(nullSafe(view.tableModel.getValueAt(row, 3)));
+        view.chkAktif.setSelected("Aktif".equals(nullSafe(view.tableModel.getValueAt(row, 4))));
+        view.txtPassword.setText("");
+
+        cachedData.stream()
+                .filter(p -> p.getId() == selectedId)
+                .findFirst()
+                .ifPresent(p -> selectedPasswordHash = nullSafe(p.getPasswordHash()));
+    }
+
+    private void resetForm() {
+        selectedId = 0;
+        selectedPasswordHash = "";
+        view.txtNama.setText("");
+        view.txtUsername.setText("");
+        view.txtPassword.setText("");
+        view.cmbShift.setSelectedIndex(0);
+        view.chkAktif.setSelected(true);
+        view.tblPetugas.clearSelection();
+    }
+
+    public void muatDataTabel() {
+        view.progressBar.setVisible(true);
+        SwingWorker<List<Petugas>, Void> worker = new SwingWorker<>() {
+            @Override
+            protected List<Petugas> doInBackground() {
+                List<Petugas> result = onLoadAllCallback.get();
+                return result == null ? new ArrayList<>() : result;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    cachedData = get();
+                    terapkanFilter();
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                } finally {
+                    view.progressBar.setVisible(false);
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void terapkanFilter() {
+        String keyword = view.txtCari.getText().trim().toLowerCase();
+        view.tableModel.setRowCount(0);
+        for (Petugas p : cachedData) {
+            boolean match = keyword.isEmpty()
+                    || nullSafe(p.getNama()).toLowerCase().contains(keyword)
+                    || nullSafe(p.getUsername()).toLowerCase().contains(keyword)
+                    || nullSafe(p.getShift()).toLowerCase().contains(keyword);
+            if (match) {
+                view.tableModel.addRow(new Object[]{
+                        p.getId(),
+                        p.getNama(),
+                        p.getUsername(),
+                        p.getShift(),
+                        p.getStatusText()
+                });
+            }
+        }
+    }
+
+    private void initRealtimeSync() {
+        try {
+            wsClient = new RealtimeWebSocketClient(new URI("ws://localhost:8080"), msg -> {
+                if (msg.contains("\"entity\":\"petugas\"")) {
+                    muatDataTabel();
+                }
+            });
+            wsClient.connect();
+        } catch (Exception e) {
+            System.err.println("Gagal menghubungkan WebSocket Petugas: " + e.getMessage());
+        }
+    }
+
+    private void broadcastEntityChange(String entity, String action, int id) {
+        if (wsClient != null && wsClient.isOpen()) {
+            String json = String.format("{\"event\":\"%s\",\"entity\":\"%s\",\"id\":%d}", action, entity, id);
+            wsClient.send(json);
+        }
+    }
+
+    private String nullSafe(Object val) {
+        return val == null ? "" : val.toString();
     }
 }
