@@ -1,13 +1,21 @@
 package controller;
 
+import api.KoleksiRealtimeClient;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import java.awt.Frame;
-import java.sql.SQLException;
+import java.net.ConnectException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
 import model.Buku;
 import model.Kategori;
 import service.BukuService;
@@ -22,15 +30,33 @@ public class BukuController {
     private final BukuService bukuService;
     private final KategoriService kategoriService;
     private final BukuPanel bukuPanel;
+    private final String clientId;
     private int currentPage = 1;
     private final int pageSize = 100;
     private boolean updatingKategoriFilter = false;
     private BukuLoadWorker activeWorker;
+    private List<Kategori> cachedKategori = Collections.emptyList();
 
     public BukuController(BukuService bukuService, KategoriService kategoriService, BukuPanel bukuPanel) {
+        this(bukuService, kategoriService, bukuPanel, null, null);
+    }
+
+    public BukuController(
+            BukuService bukuService,
+            KategoriService kategoriService,
+            BukuPanel bukuPanel,
+            KoleksiRealtimeClient realtimeClient,
+            String clientId
+    ) {
         this.bukuService = Objects.requireNonNull(bukuService, "BukuService tidak boleh null.");
         this.kategoriService = Objects.requireNonNull(kategoriService, "KategoriService tidak boleh null.");
         this.bukuPanel = Objects.requireNonNull(bukuPanel, "BukuPanel tidak boleh null.");
+        this.clientId = clientId;
+
+        if (realtimeClient != null) {
+            realtimeClient.addEventListener(this::handleRealtimeEvent);
+        }
+
         setupEventHandler();
         loadInitializeData();
     }
@@ -56,16 +82,22 @@ public class BukuController {
     }
 
     public void muatFilterKategori() {
-        updatingKategoriFilter = true;
-        try {
-            List<Kategori> kategoriList = kategoriService.getAllKategori();
-            bukuPanel.setKategoriFilter(kategoriList);
-        } catch (SQLException ex) {
-            LOGGER.log(Level.WARNING, "Gagal memuat daftar filter kategori.", ex);
-            bukuPanel.setStatusText("Filter kategori gagal dimuat.");
-        } finally {
-            updatingKategoriFilter = false;
-        }
+        jalankanAsync(
+            kategoriService::getAllKategori,
+            kategoriList -> {
+                cachedKategori = (kategoriList != null) ? kategoriList : Collections.emptyList();
+                updatingKategoriFilter = true;
+                try {
+                    bukuPanel.setKategoriFilter(cachedKategori);
+                } finally {
+                    updatingKategoriFilter = false;
+                }
+            },
+            ex -> {
+                LOGGER.log(Level.WARNING, "Gagal memuat daftar filter kategori.", ex);
+                bukuPanel.setStatusText("Filter kategori gagal dimuat: " + ringkasPesanError(ex));
+            }
+        );
     }
 
     public int getCurrentPage() {
@@ -77,6 +109,10 @@ public class BukuController {
     }
 
     public void muatData(int page) {
+        muatDataInternal(page, true, null);
+    }
+
+    private void muatDataInternal(int page, boolean showDialogOnError, String customSuccessNote) {
         if (activeWorker != null && !activeWorker.isDone()) {
             activeWorker.cancel(true);
         }
@@ -92,21 +128,32 @@ public class BukuController {
             idKategori,
             targetPage,
             pageSize,
-            daftar -> {
+            hasil -> {
+                List<Buku> daftar = hasil.getItems();
+                if (daftar.isEmpty() && targetPage > 1) {
+                    muatDataInternal(targetPage - 1, showDialogOnError, customSuccessNote);
+                    return;
+                }
                 bukuPanel.setDataBuku(daftar);
                 bukuPanel.setLoading(false);
-                bukuPanel.setPageInfo(targetPage, daftar.size() >= pageSize);
+                bukuPanel.setPageInfo(hasil.getPage(), hasil.isHasMore());
+                if (customSuccessNote != null && !customSuccessNote.isBlank()) {
+                    bukuPanel.setStatusText(customSuccessNote);
+                }
             },
             ex -> {
                 bukuPanel.setLoading(false);
                 bukuPanel.setPageInfo(targetPage, false);
-                bukuPanel.setStatusText("Gagal memuat data buku.");
-                JOptionPane.showMessageDialog(
-                    bukuPanel,
-                    "Gagal memuat data buku: " + ex.getMessage(),
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-                );
+                String pesan = ringkasPesanError(ex);
+                bukuPanel.setStatusText("Gagal memuat data buku: " + pesan);
+                if (showDialogOnError) {
+                    JOptionPane.showMessageDialog(
+                        bukuPanel,
+                        "Gagal memuat data buku: " + pesan,
+                        "Error",
+                        JOptionPane.ERROR_MESSAGE
+                    );
+                }
             },
             bukuPanel::setStatusText
         );
@@ -115,24 +162,31 @@ public class BukuController {
     }
 
     private void tambahBuku() {
-        try {
-            List<Kategori> kategoriList = kategoriService.getAllKategori();
-            Frame owner = (Frame) SwingUtilities.getWindowAncestor(bukuPanel);
-            BukuFormDialog dialog = new BukuFormDialog(owner, kategoriList, null);
-            dialog.setVisible(true);
-
-            if (dialog.isSaved() && bukuService.tambahBuku(dialog.getBuku())) {
-                JOptionPane.showMessageDialog(
-                    bukuPanel,
-                    "Data buku berhasil ditambahkan.",
-                    "Informasi",
-                    JOptionPane.INFORMATION_MESSAGE
-                );
-                muatData(currentPage);
-            }
-        } catch (IllegalArgumentException | SQLException ex) {
-            JOptionPane.showMessageDialog(bukuPanel, ex.getMessage(), "Peringatan", JOptionPane.WARNING_MESSAGE);
-        }
+        bukaFormDenganKategori(null, bukuBaru -> {
+            bukuPanel.setLoading(true);
+            jalankanAsync(
+                () -> bukuService.tambahBuku(bukuBaru),
+                created -> {
+                    bukuPanel.setLoading(false);
+                    JOptionPane.showMessageDialog(
+                        bukuPanel,
+                        "Data buku berhasil ditambahkan.",
+                        "Informasi",
+                        JOptionPane.INFORMATION_MESSAGE
+                    );
+                    muatData(currentPage);
+                },
+                ex -> {
+                    bukuPanel.setLoading(false);
+                    JOptionPane.showMessageDialog(
+                        bukuPanel,
+                        ringkasPesanError(ex),
+                        "Peringatan",
+                        JOptionPane.WARNING_MESSAGE
+                    );
+                }
+            );
+        });
     }
 
     private void editBuku() {
@@ -142,30 +196,38 @@ public class BukuController {
             return;
         }
 
-        try {
-            Buku bukuDipilih = bukuPanel.getBukuAt(row);
-            if (bukuDipilih == null) {
-                JOptionPane.showMessageDialog(bukuPanel, "Data buku pada baris terpilih tidak ditemukan.");
-                return;
-            }
-            List<Kategori> kategoriList = kategoriService.getAllKategori();
-            Frame owner = (Frame) SwingUtilities.getWindowAncestor(bukuPanel);
-
-            BukuFormDialog dialog = new BukuFormDialog(owner, kategoriList, bukuDipilih);
-            dialog.setVisible(true);
-
-            if (dialog.isSaved() && bukuService.ubahBuku(dialog.getBuku())) {
-                JOptionPane.showMessageDialog(
-                    bukuPanel,
-                    "Data buku berhasil diperbarui.",
-                    "Informasi",
-                    JOptionPane.INFORMATION_MESSAGE
-                );
-                muatData(currentPage);
-            }
-        } catch (IllegalArgumentException | SQLException ex) {
-            JOptionPane.showMessageDialog(bukuPanel, ex.getMessage(), "Peringatan", JOptionPane.WARNING_MESSAGE);
+        Buku bukuDipilih = bukuPanel.getBukuAt(row);
+        if (bukuDipilih == null) {
+            JOptionPane.showMessageDialog(bukuPanel, "Data buku pada baris terpilih tidak ditemukan.");
+            return;
         }
+
+        Buku salinanEdit = salinBuku(bukuDipilih);
+        bukaFormDenganKategori(salinanEdit, bukuDiubah -> {
+            bukuPanel.setLoading(true);
+            jalankanAsync(
+                () -> bukuService.ubahBuku(bukuDiubah),
+                updated -> {
+                    bukuPanel.setLoading(false);
+                    JOptionPane.showMessageDialog(
+                        bukuPanel,
+                        "Data buku berhasil diperbarui.",
+                        "Informasi",
+                        JOptionPane.INFORMATION_MESSAGE
+                    );
+                    muatData(currentPage);
+                },
+                ex -> {
+                    bukuPanel.setLoading(false);
+                    JOptionPane.showMessageDialog(
+                        bukuPanel,
+                        ringkasPesanError(ex),
+                        "Peringatan",
+                        JOptionPane.WARNING_MESSAGE
+                    );
+                }
+            );
+        });
     }
 
     private void hapusBukuTerpilih() {
@@ -192,23 +254,152 @@ public class BukuController {
             return;
         }
 
-        try {
-            if (bukuService.hapusBuku(idBuku)) {
+        bukuPanel.setLoading(true);
+        jalankanAsync(
+            () -> bukuService.hapusBuku(idBuku),
+            sukses -> {
+                bukuPanel.setLoading(false);
+                if (Boolean.TRUE.equals(sukses)) {
+                    JOptionPane.showMessageDialog(
+                        bukuPanel,
+                        "Data buku berhasil dihapus.",
+                        "Informasi",
+                        JOptionPane.INFORMATION_MESSAGE
+                    );
+                    muatData(currentPage);
+                }
+            },
+            ex -> {
+                bukuPanel.setLoading(false);
                 JOptionPane.showMessageDialog(
                     bukuPanel,
-                    "Data buku berhasil dihapus.",
-                    "Informasi",
-                    JOptionPane.INFORMATION_MESSAGE
+                    "Gagal menghapus buku: " + ringkasPesanError(ex),
+                    "Error",
+                    JOptionPane.ERROR_MESSAGE
                 );
-                muatData(currentPage);
             }
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(
+        );
+    }
+
+    private void bukaFormDenganKategori(Buku bukuAwal, Consumer<Buku> onSaved) {
+        jalankanAsync(
+            kategoriService::getAllKategori,
+            kategoriList -> {
+                cachedKategori = (kategoriList != null) ? kategoriList : Collections.emptyList();
+                Frame owner = (Frame) SwingUtilities.getWindowAncestor(bukuPanel);
+                BukuFormDialog dialog = new BukuFormDialog(owner, cachedKategori, bukuAwal);
+                dialog.setVisible(true);
+                if (dialog.isSaved()) {
+                    onSaved.accept(dialog.getBuku());
+                }
+            },
+            ex -> JOptionPane.showMessageDialog(
                 bukuPanel,
-                "Error database: " + ex.getMessage(),
-                "Error",
-                JOptionPane.ERROR_MESSAGE
-            );
+                "Gagal memuat daftar kategori: " + ringkasPesanError(ex),
+                "Peringatan",
+                JOptionPane.WARNING_MESSAGE
+            )
+        );
+    }
+
+    private void handleRealtimeEvent(JsonObject payload) {
+        String event = ambilString(payload, "event");
+        if (event.isEmpty()) {
+            return;
         }
+
+        String senderId = ambilString(payload, "sender_id");
+        if (clientId != null && clientId.equals(senderId)) {
+            return;
+        }
+
+        JsonObject data = (payload.has("data") && payload.get("data").isJsonObject())
+                ? payload.getAsJsonObject("data")
+                : new JsonObject();
+        String judul = ambilString(data, "judul");
+        String infoBuku = judul.isEmpty() ? "" : " (\"" + judul + "\")";
+
+        switch (event) {
+            case "buku_created":
+                muatDataInternal(currentPage, false, "Realtime: Buku baru ditambahkan" + infoBuku + ".");
+                break;
+            case "buku_updated":
+                muatDataInternal(currentPage, false, "Realtime: Data buku diperbarui" + infoBuku + ".");
+                break;
+            case "buku_deleted":
+                muatDataInternal(currentPage, false, "Realtime: Data buku dihapus" + infoBuku + ".");
+                break;
+            case "kategori_created":
+            case "kategori_updated":
+            case "kategori_deleted":
+                muatFilterKategori();
+                muatDataInternal(currentPage, false, "Realtime: Data kategori koleksi diperbarui.");
+                break;
+            default:
+                break;
+        }
+    }
+
+    private <T> void jalankanAsync(Callable<T> task, Consumer<T> onSuccess, Consumer<Throwable> onError) {
+        new SwingWorker<T, Void>() {
+            @Override
+            protected T doInBackground() throws Exception {
+                return task.call();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    T result = get();
+                    if (onSuccess != null) {
+                        onSuccess.accept(result);
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    if (onError != null) {
+                        onError.accept(cause);
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    private Buku salinBuku(Buku b) {
+        Buku copy = new Buku(
+            b.getId(),
+            b.getIdKategori(),
+            b.getIsbn(),
+            b.getJudul(),
+            b.getPenulis(),
+            b.getPenerbit(),
+            b.getTahunTerbit(),
+            b.getStok(),
+            b.isAktif()
+        );
+        copy.setNamaKategori(b.getNamaKategori());
+        return copy;
+    }
+
+    private static String ambilString(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key)) {
+            return "";
+        }
+        JsonElement el = obj.get(key);
+        return (el == null || el.isJsonNull()) ? "" : el.getAsString();
+    }
+
+    private static String ringkasPesanError(Throwable ex) {
+        if (ex == null) {
+            return "Terjadi kesalahan tidak diketahui.";
+        }
+        if (ex instanceof ConnectException || (ex.getCause() instanceof ConnectException)) {
+            return "Server Application-Tier PHP (http://127.0.0.1:8000) tidak dapat dihubungi.";
+        }
+        String msg = ex.getMessage();
+        return (msg != null && !msg.isBlank())
+                ? msg
+                : "Server Application-Tier PHP (http://127.0.0.1:8000) tidak dapat dihubungi.";
     }
 }
