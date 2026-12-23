@@ -1,13 +1,15 @@
 package controller;
 
-import model.DetailPeminjaman;
-import model.Peminjaman;
 import config.DatabaseConfig;
 import dao.SirkulasiDAO;
+import model.DetailPeminjaman;
+import model.Peminjaman;
+import network.SirkulasiWebSocketClient;
 import service.SirkulasiService;
 import view.TransaksiSirkulasiPanel;
 
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.sql.Connection;
 import java.time.LocalDate;
@@ -16,14 +18,18 @@ import java.util.List;
 public class SirkulasiController {
 
     private static final int UKURAN = 50;
+    private static final String WS_URI = "ws://localhost:8080";
+
     private int halaman = 0;
     private final SirkulasiService service;
     private final TransaksiSirkulasiPanel view;
+    private SirkulasiWebSocketClient wsClient;
 
     public SirkulasiController(SirkulasiService service, TransaksiSirkulasiPanel view) {
         this.service = service;
         this.view = view;
         initListeners();
+        initWebSocket();
         muatTabel();
     }
 
@@ -31,12 +37,41 @@ public class SirkulasiController {
         view.btnSimpanPinjam.addActionListener(e -> prosesPinjam());
         view.btnCariPinjam.addActionListener(e -> cariPinjam());
         view.btnProsesKembali.addActionListener(e -> prosesKembali());
-        view.btnSebelum.addActionListener(e -> { halaman--; muatTabel(); });
-        view.btnBerikut.addActionListener(e -> { halaman++; muatTabel(); });
+        view.btnSebelum.addActionListener(e -> {
+            halaman--;
+            muatTabel();
+        });
+        view.btnBerikut.addActionListener(e -> {
+            halaman++;
+            muatTabel();
+        });
+    }
+
+    private void initWebSocket() {
+        try {
+            wsClient = new SirkulasiWebSocketClient(WS_URI, rawMessage ->
+                SwingUtilities.invokeLater(this::muatTabel)
+            );
+            wsClient.connect();
+        } catch (Exception ex) {
+            System.err.println("WebSocket client tidak dapat diinisialisasi: " + ex.getMessage());
+        }
+    }
+
+    private void notifikasiRealtime(String aksi, String noPeminjaman) {
+        if (wsClient == null || !wsClient.isOpen()) {
+            return;
+        }
+        try {
+            wsClient.kirimEventSirkulasi(aksi, noPeminjaman);
+        } catch (Exception ex) {
+            System.err.println("Gagal mengirim event WebSocket: " + ex.getMessage());
+        }
     }
 
     private void prosesPinjam() {
         try {
+            String noPinjam = view.txtNoPinjam.getText().trim();
             long idAnggota = Long.parseLong(view.txtIdAnggota.getText().trim());
             long idPetugas = Long.parseLong(view.txtIdPetugas.getText().trim());
             long idBuku = Long.parseLong(view.txtIdBuku.getText().trim());
@@ -44,12 +79,12 @@ public class SirkulasiController {
             LocalDate tglPinjam = LocalDate.parse(view.txtTglPinjam.getText().trim());
 
             Peminjaman hasil = service.pinjamBuku(
-                view.txtNoPinjam.getText(),
+                noPinjam,
                 idAnggota,
                 idPetugas,
                 idBuku,
                 qty,
-                view.txtKondisiPinjam.getText(),
+                view.txtKondisiPinjam.getText().trim(),
                 tglPinjam
             );
 
@@ -60,6 +95,7 @@ public class SirkulasiController {
             view.kosongkanFormPinjam();
             halaman = 0;
             muatTabel();
+            notifikasiRealtime("PINJAM", noPinjam);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(
                 view,
@@ -72,7 +108,7 @@ public class SirkulasiController {
 
     private void cariPinjam() {
         try {
-            Peminjaman p = service.cariTransaksiUntukKembali(view.txtCariNoPinjam.getText());
+            Peminjaman p = service.cariTransaksiUntukKembali(view.txtCariNoPinjam.getText().trim());
             StringBuilder sb = new StringBuilder();
             sb.append("No. Pinjam: ").append(p.getNoPeminjaman())
               .append(" | Status: ").append(p.getStatus())
@@ -97,11 +133,12 @@ public class SirkulasiController {
 
     private void prosesKembali() {
         try {
+            String noPinjam = view.txtCariNoPinjam.getText().trim();
             LocalDate tglKembali = LocalDate.parse(view.txtTglKembali.getText().trim());
             String kondisiKembali = (String) view.cmbKondisiKembali.getSelectedItem();
 
             Peminjaman hasil = service.prosesPengembalian(
-                view.txtCariNoPinjam.getText(),
+                noPinjam,
                 tglKembali,
                 kondisiKembali
             );
@@ -118,6 +155,7 @@ public class SirkulasiController {
             );
             halaman = 0;
             muatTabel();
+            notifikasiRealtime("KEMBALI", noPinjam);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(
                 view,
@@ -168,5 +206,14 @@ public class SirkulasiController {
                 view.btnSebelum.setEnabled(diminta > 0);
             }
         }.execute();
+    }
+
+    public void tutupKoneksiRealtime() {
+        if (wsClient != null) {
+            try {
+                wsClient.close();
+            } catch (Exception ignored) {
+            }
+        }
     }
 }
