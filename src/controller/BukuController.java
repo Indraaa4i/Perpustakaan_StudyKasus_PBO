@@ -3,6 +3,9 @@ package controller;
 import java.awt.Frame;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import model.Buku;
@@ -14,16 +17,20 @@ import view.buku.BukuPanel;
 import worker.BukuLoadWorker;
 
 public class BukuController {
+    private static final Logger LOGGER = Logger.getLogger(BukuController.class.getName());
+
     private final BukuService bukuService;
     private final KategoriService kategoriService;
     private final BukuPanel bukuPanel;
     private int currentPage = 1;
     private final int pageSize = 100;
+    private boolean updatingKategoriFilter = false;
+    private BukuLoadWorker activeWorker;
 
     public BukuController(BukuService bukuService, KategoriService kategoriService, BukuPanel bukuPanel) {
-        this.bukuService = bukuService;
-        this.kategoriService = kategoriService;
-        this.bukuPanel = bukuPanel;
+        this.bukuService = Objects.requireNonNull(bukuService, "BukuService tidak boleh null.");
+        this.kategoriService = Objects.requireNonNull(kategoriService, "KategoriService tidak boleh null.");
+        this.bukuPanel = Objects.requireNonNull(bukuPanel, "BukuPanel tidak boleh null.");
         setupEventHandler();
         loadInitializeData();
     }
@@ -32,7 +39,7 @@ public class BukuController {
         bukuPanel.getBtnCari().addActionListener(e -> muatData(1));
         bukuPanel.getTxtCari().addActionListener(e -> muatData(1));
         bukuPanel.getCmbFilterKategori().addActionListener(e -> {
-            if (bukuPanel.getCmbFilterKategori().isFocusOwner()) {
+            if (!updatingKategoriFilter) {
                 muatData(1);
             }
         });
@@ -49,16 +56,33 @@ public class BukuController {
     }
 
     public void muatFilterKategori() {
+        updatingKategoriFilter = true;
         try {
             List<Kategori> kategoriList = kategoriService.getAllKategori();
             bukuPanel.setKategoriFilter(kategoriList);
         } catch (SQLException ex) {
-            // Biarkan filter tetap default jika kategori gagal dimuat
+            LOGGER.log(Level.WARNING, "Gagal memuat daftar filter kategori.", ex);
+            bukuPanel.setStatusText("Filter kategori gagal dimuat.");
+        } finally {
+            updatingKategoriFilter = false;
         }
     }
 
+    public int getCurrentPage() {
+        return currentPage;
+    }
+
+    public void refreshData() {
+        muatData(currentPage);
+    }
+
     public void muatData(int page) {
+        if (activeWorker != null && !activeWorker.isDone()) {
+            activeWorker.cancel(true);
+        }
+
         this.currentPage = Math.max(1, page);
+        final int targetPage = this.currentPage;
         Integer idKategori = bukuPanel.getSelectedKategoriId();
         bukuPanel.setLoading(true);
 
@@ -66,19 +90,27 @@ public class BukuController {
             bukuService,
             bukuPanel.getKeyword(),
             idKategori,
-            currentPage,
+            targetPage,
             pageSize,
             daftar -> {
                 bukuPanel.setDataBuku(daftar);
                 bukuPanel.setLoading(false);
-                bukuPanel.setPageInfo(currentPage, daftar.size() >= pageSize);
+                bukuPanel.setPageInfo(targetPage, daftar.size() >= pageSize);
             },
             ex -> {
                 bukuPanel.setLoading(false);
-                bukuPanel.setPageInfo(currentPage, false);
-                JOptionPane.showMessageDialog(bukuPanel, "Gagal memuat data buku: " + ex.getMessage());
-            }
+                bukuPanel.setPageInfo(targetPage, false);
+                bukuPanel.setStatusText("Gagal memuat data buku.");
+                JOptionPane.showMessageDialog(
+                    bukuPanel,
+                    "Gagal memuat data buku: " + ex.getMessage(),
+                    "Error",
+                    JOptionPane.ERROR_MESSAGE
+                );
+            },
+            bukuPanel::setStatusText
         );
+        this.activeWorker = worker;
         worker.execute();
     }
 
@@ -90,11 +122,16 @@ public class BukuController {
             dialog.setVisible(true);
 
             if (dialog.isSaved() && bukuService.tambahBuku(dialog.getBuku())) {
-                JOptionPane.showMessageDialog(bukuPanel, "Data buku berhasil ditambahkan.");
+                JOptionPane.showMessageDialog(
+                    bukuPanel,
+                    "Data buku berhasil ditambahkan.",
+                    "Informasi",
+                    JOptionPane.INFORMATION_MESSAGE
+                );
                 muatData(currentPage);
             }
         } catch (IllegalArgumentException | SQLException ex) {
-            JOptionPane.showMessageDialog(bukuPanel, ex.getMessage());
+            JOptionPane.showMessageDialog(bukuPanel, ex.getMessage(), "Peringatan", JOptionPane.WARNING_MESSAGE);
         }
     }
 
@@ -118,11 +155,16 @@ public class BukuController {
             dialog.setVisible(true);
 
             if (dialog.isSaved() && bukuService.ubahBuku(dialog.getBuku())) {
-                JOptionPane.showMessageDialog(bukuPanel, "Data buku berhasil diperbarui.");
+                JOptionPane.showMessageDialog(
+                    bukuPanel,
+                    "Data buku berhasil diperbarui.",
+                    "Informasi",
+                    JOptionPane.INFORMATION_MESSAGE
+                );
                 muatData(currentPage);
             }
         } catch (IllegalArgumentException | SQLException ex) {
-            JOptionPane.showMessageDialog(bukuPanel, ex.getMessage());
+            JOptionPane.showMessageDialog(bukuPanel, ex.getMessage(), "Peringatan", JOptionPane.WARNING_MESSAGE);
         }
     }
 
@@ -133,10 +175,16 @@ public class BukuController {
             return;
         }
 
-        long idBuku = Long.parseLong(bukuPanel.getTableBuku().getValueAt(row, 0).toString());
+        Buku bukuDipilih = bukuPanel.getBukuAt(row);
+        if (bukuDipilih == null) {
+            JOptionPane.showMessageDialog(bukuPanel, "Data buku pada baris terpilih tidak ditemukan.");
+            return;
+        }
+
+        long idBuku = bukuDipilih.getId();
         int konfirmasi = JOptionPane.showConfirmDialog(
             bukuPanel,
-            "Yakin ingin menghapus buku dengan ID " + idBuku + "?",
+            "Yakin ingin menghapus buku \"" + bukuDipilih.getJudul() + "\" (ID " + idBuku + ")?",
             "Konfirmasi Hapus",
             JOptionPane.YES_NO_OPTION
         );
@@ -146,11 +194,21 @@ public class BukuController {
 
         try {
             if (bukuService.hapusBuku(idBuku)) {
-                JOptionPane.showMessageDialog(bukuPanel, "Data buku berhasil dihapus.");
+                JOptionPane.showMessageDialog(
+                    bukuPanel,
+                    "Data buku berhasil dihapus.",
+                    "Informasi",
+                    JOptionPane.INFORMATION_MESSAGE
+                );
                 muatData(currentPage);
             }
         } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(bukuPanel, "Error database: " + ex.getMessage());
+            JOptionPane.showMessageDialog(
+                bukuPanel,
+                "Error database: " + ex.getMessage(),
+                "Error",
+                JOptionPane.ERROR_MESSAGE
+            );
         }
     }
 }

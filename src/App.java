@@ -48,8 +48,11 @@ public class App {
                 PetugasService petugasService = new PetugasService(petugasDAO);
                 JadwalShiftService jadwalShiftService = new JadwalShiftService(jadwalShiftDAO, petugasDAO);
 
-                new KategoriController(kategoriService, frame.getKategoriPanel());
-                new BukuController(bukuService, kategoriService, frame.getBukuPanel());
+                BukuController bukuController = new BukuController(bukuService, kategoriService, frame.getBukuPanel());
+                new KategoriController(kategoriService, frame.getKategoriPanel(), () -> {
+                    bukuController.muatFilterKategori();
+                    bukuController.muatData(bukuController.getCurrentPage());
+                });
                 new AnggotaController(anggotaService, frame.getAnggotaPanel());
                 new PetugasController(petugasService, frame.getPetugasPanel());
                 new JadwalShiftController(jadwalShiftService, frame.getJadwalShiftPanel());

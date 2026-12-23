@@ -24,8 +24,8 @@ import java.sql.Connection;
 public class MainFrame extends JFrame {
 
     public static final String CARD_DASHBOARD = "DASHBOARD";
-    public static final String CARD_BUKU = "BUKU";
-    public static final String CARD_KATEGORI = "KATEGORI";
+    public static final String CARD_DATA_BUKU = "DATA_BUKU";
+    public static final String CARD_KATEGORI_KOLEKSI = "KATEGORI_KOLEKSI";
     public static final String CARD_ANGGOTA = "ANGGOTA";
     public static final String CARD_PETUGAS = "PETUGAS";
     public static final String CARD_JADWAL_SHIFT = "JADWAL_SHIFT";
@@ -96,8 +96,8 @@ public class MainFrame extends JFrame {
 
         contentPanel.setBackground(CONTENT_BG);
         contentPanel.add(dashboardPanel, CARD_DASHBOARD);
-        contentPanel.add(bukuPanel, CARD_BUKU);
-        contentPanel.add(kategoriPanel, CARD_KATEGORI);
+        contentPanel.add(bukuPanel, CARD_DATA_BUKU);
+        contentPanel.add(kategoriPanel, CARD_KATEGORI_KOLEKSI);
         contentPanel.add(anggotaPanel, CARD_ANGGOTA);
         contentPanel.add(petugasPanel, CARD_PETUGAS);
         contentPanel.add(jadwalShiftPanel, CARD_JADWAL_SHIFT);
@@ -106,8 +106,8 @@ public class MainFrame extends JFrame {
     private void initSidebarMenu() {
         sidebarMenu.addMenu(new MenuItem("Dashboard", CARD_DASHBOARD, e -> showDashboard()));
 
-        MenuItem menuDataBuku = new MenuItem("Data Buku", CARD_BUKU, e -> showBuku());
-        MenuItem menuKategori = new MenuItem("Kategori Koleksi", CARD_KATEGORI, e -> showKategori());
+        MenuItem menuDataBuku = new MenuItem("Data Buku", CARD_DATA_BUKU, e -> showBuku());
+        MenuItem menuKategori = new MenuItem("Kategori Koleksi", CARD_KATEGORI_KOLEKSI, e -> showKategori());
         sidebarMenu.addMenu(new MenuItem("Koleksi Buku", null, null, menuDataBuku, menuKategori));
 
         sidebarMenu.addMenu(new MenuItem("Data Anggota", CARD_ANGGOTA, e -> showAnggota()));
@@ -124,11 +124,11 @@ public class MainFrame extends JFrame {
     }
 
     public void showBuku() {
-        switchCard(CARD_BUKU, "Koleksi Buku — Data Buku");
+        switchCard(CARD_DATA_BUKU, "Koleksi Buku — Data Buku");
     }
 
     public void showKategori() {
-        switchCard(CARD_KATEGORI, "Koleksi Buku — Kategori Koleksi");
+        switchCard(CARD_KATEGORI_KOLEKSI, "Koleksi Buku — Kategori Koleksi");
     }
 
     public void showAnggota() {
