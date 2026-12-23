@@ -1,6 +1,5 @@
 package worker;
 
-import java.sql.SQLException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -11,9 +10,10 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.SwingWorker;
 import model.Buku;
+import model.BukuSearchResult;
 import service.BukuService;
 
-public class BukuLoadWorker extends SwingWorker<List<Buku>, String> {
+public class BukuLoadWorker extends SwingWorker<BukuSearchResult, String> {
     private static final Logger LOGGER = Logger.getLogger(BukuLoadWorker.class.getName());
 
     private final BukuService bukuService;
@@ -21,18 +21,31 @@ public class BukuLoadWorker extends SwingWorker<List<Buku>, String> {
     private final Integer idKategori;
     private final int page;
     private final int pageSize;
-    private final Consumer<List<Buku>> onSuccess;
+    private final Consumer<BukuSearchResult> onSuccess;
     private final Consumer<Exception> onError;
     private final Consumer<String> onProgress;
 
     public BukuLoadWorker(BukuService bukuService, String keyword, Integer idKategori,
-                          int page, int pageSize, Consumer<List<Buku>> onSuccess,
+                          int page, int pageSize, Consumer<List<Buku>> onListSuccess,
                           Consumer<Exception> onError) {
-        this(bukuService, keyword, idKategori, page, pageSize, onSuccess, onError, null);
+        this(
+            bukuService,
+            keyword,
+            idKategori,
+            page,
+            pageSize,
+            result -> {
+                if (onListSuccess != null) {
+                    onListSuccess.accept(result != null ? result.getItems() : Collections.emptyList());
+                }
+            },
+            onError,
+            null
+        );
     }
 
     public BukuLoadWorker(BukuService bukuService, String keyword, Integer idKategori,
-                          int page, int pageSize, Consumer<List<Buku>> onSuccess,
+                          int page, int pageSize, Consumer<BukuSearchResult> onSuccess,
                           Consumer<Exception> onError, Consumer<String> onProgress) {
         this.bukuService = Objects.requireNonNull(bukuService, "BukuService tidak boleh null.");
         this.keyword = (keyword != null && !keyword.trim().isEmpty()) ? keyword.trim() : null;
@@ -45,30 +58,29 @@ public class BukuLoadWorker extends SwingWorker<List<Buku>, String> {
     }
 
     @Override
-    protected List<Buku> doInBackground() throws SQLException {
+    protected BukuSearchResult doInBackground() throws Exception {
         if (isCancelled()) {
-            return Collections.emptyList();
+            return new BukuSearchResult(Collections.emptyList(), page, pageSize, false);
         }
 
         setProgress(0);
         if (keyword != null) {
-            publish("Mencari buku \"" + keyword + "\" (halaman " + page + ")...");
+            publish("Mencari buku \"" + keyword + "\" via REST API (halaman " + page + ")...");
         } else {
-            publish("Memuat data buku halaman " + page + "...");
+            publish("Memuat data buku halaman " + page + " via REST API...");
         }
 
-        // Memanggil BukuService -> BukuDAO.searchAndPaginate dengan LIMIT & OFFSET di background thread
-        List<Buku> hasil = bukuService.cariBuku(keyword, idKategori, page, pageSize);
+        BukuSearchResult hasil = bukuService.cariBukuPage(keyword, idKategori, page, pageSize);
         if (hasil == null) {
-            hasil = Collections.emptyList();
+            hasil = new BukuSearchResult(Collections.emptyList(), page, pageSize, false);
         }
 
         if (isCancelled()) {
-            return Collections.emptyList();
+            return new BukuSearchResult(Collections.emptyList(), page, pageSize, false);
         }
 
         setProgress(100);
-        publish("Berhasil memuat " + hasil.size() + " data buku (halaman " + page + ").");
+        publish("Berhasil memuat " + hasil.getItems().size() + " data buku (halaman " + page + ").");
         return hasil;
     }
 
@@ -88,9 +100,11 @@ public class BukuLoadWorker extends SwingWorker<List<Buku>, String> {
         }
 
         try {
-            List<Buku> hasil = get();
+            BukuSearchResult hasil = get();
             if (onSuccess != null) {
-                onSuccess.accept(hasil != null ? hasil : Collections.emptyList());
+                onSuccess.accept(
+                    hasil != null ? hasil : new BukuSearchResult(Collections.emptyList(), page, pageSize, false)
+                );
             }
         } catch (CancellationException ex) {
             LOGGER.log(Level.FINE, "Pemuatan data buku halaman " + page + " dibatalkan.", ex);
@@ -102,9 +116,7 @@ public class BukuLoadWorker extends SwingWorker<List<Buku>, String> {
             if (cause instanceof Error) {
                 throw (Error) cause;
             }
-            if (cause instanceof SQLException) {
-                handleError((SQLException) cause);
-            } else if (cause instanceof Exception) {
+            if (cause instanceof Exception) {
                 handleError((Exception) cause);
             } else {
                 handleError(ex);
