@@ -1,5 +1,4 @@
 ## Arsitektur
-Transaksi Sirkulasi memakai 3-tier + WebSocket. Modul lain masih 2-tier.
 
 1. **Client-Tier (Java Swing, MVC)**: https://github.com/Indraaa4i/Perpustakaan_StudyKasus_PBO
    - model, view, controller, worker, api
