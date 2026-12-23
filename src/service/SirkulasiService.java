@@ -43,6 +43,12 @@ public class SirkulasiService {
         boolean autoCommitAwal = conn.getAutoCommit();
         conn.setAutoCommit(false);
         try {
+            if (dao.findByNoPeminjaman(noPeminjaman.trim()) != null) {
+                throw new IllegalStateException("Nomor peminjaman sudah dipakai.");
+            }
+            if (!dao.isAnggotaAktif(idAnggota)) {
+                throw new IllegalStateException("Anggota tidak ditemukan atau tidak aktif.");
+            }
             int stokSaatIni = dao.getStokBuku(idBuku);
             if (stokSaatIni < qty) {
                 throw new IllegalStateException("Stok buku tidak mencukupi. Stok tersedia: " + stokSaatIni);
@@ -119,6 +125,10 @@ public class SirkulasiService {
                 throw new IllegalStateException("Transaksi peminjaman ini sudah berstatus Dikembalikan.");
             }
 
+            if (tanggalKembali.isBefore(p.getTanggalPinjam())) {
+                throw new IllegalArgumentException("Tanggal kembali tidak boleh sebelum tanggal pinjam.");
+            }
+
             long selisih = ChronoUnit.DAYS.between(p.getBatasKembali(), tanggalKembali);
             int hariTerlambat = (int) Math.max(0, selisih);
             int totalDenda = hariTerlambat * DENDA_PER_HARI;
@@ -127,7 +137,9 @@ public class SirkulasiService {
             List<DetailPeminjaman> details = dao.findDetailByIdPeminjaman(p.getId());
             for (DetailPeminjaman d : details) {
                 dao.updateKondisiKembaliDetail(d.getId(), kondisiFinal);
-                dao.tambahStokBuku(d.getIdBuku(), d.getQty());
+                if (!"Hilang".equalsIgnoreCase(kondisiFinal)) {
+                    dao.tambahStokBuku(d.getIdBuku(), d.getQty());
+                }
             }
 
             dao.updatePengembalianHeader(p.getId(), tanggalKembali, hariTerlambat, totalDenda, "Dikembalikan");

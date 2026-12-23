@@ -171,6 +171,31 @@ public class SirkulasiDAO {
         return list;
     }
 
+    public boolean isAnggotaAktif(long idAnggota) throws SQLException {
+        String sql = "SELECT 1 FROM anggota WHERE id = ? AND status_aktif = 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, idAnggota);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    public List<Peminjaman> findPage(int limit, int offset) throws SQLException {
+        List<Peminjaman> list = new ArrayList<>();
+        String sql = "SELECT * FROM peminjaman ORDER BY id DESC LIMIT ? OFFSET ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, limit);
+            ps.setInt(2, offset);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapPeminjaman(rs));
+                }
+            }
+        }
+        return list;
+    }
+
     private Peminjaman mapPeminjaman(ResultSet rs) throws SQLException {
         Date tglKembaliSql = rs.getDate("tanggal_kembali");
         return new Peminjaman(

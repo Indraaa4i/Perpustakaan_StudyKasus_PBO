@@ -38,7 +38,7 @@ public class App {
                 Connection conn = DatabaseConfig.getConnection();
                 KategoriDAO kategoriDAO = new KategoriDAO(conn);
                 BukuDAO bukuDAO = new BukuDAO(conn);
-                AnggotaDAO anggotaDAO = new AnggotaDAO(conn);
+                AnggotaDAO anggotaDAO = new AnggotaDAO(conn);   
                 PetugasDAO petugasDAO = new PetugasDAO(conn);
                 JadwalShiftDAO jadwalShiftDAO = new JadwalShiftDAO(conn);
 

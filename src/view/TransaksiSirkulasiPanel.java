@@ -2,6 +2,7 @@ package view;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -16,6 +17,10 @@ import javax.swing.border.LineBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.LayoutManager;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
@@ -62,6 +67,17 @@ public class TransaksiSirkulasiPanel extends JPanel {
     );
     public final JTable tblPeminjaman = new JTable(tableModel);
 
+    public final JButton btnSebelum = new JButton("< Sebelumnya");
+    public final JButton btnBerikut = new JButton("Berikutnya >");
+    public final JLabel lblHalaman = new JLabel("Halaman 1");
+
+    private static final int BATAS_LEBAR = 1200;
+    private final JTabbedPane tabs = new JTabbedPane();
+    private JPanel formPinjam;
+    private JPanel formKembali;
+    private JScrollPane scrollInfo;
+    private boolean modeLebar = false;
+
     public TransaksiSirkulasiPanel() {
         setLayout(new BorderLayout(16, 16));
         setBackground(BG_CANVAS);
@@ -93,160 +109,134 @@ public class TransaksiSirkulasiPanel extends JPanel {
         JPanel konten = new JPanel(new BorderLayout(16, 16));
         konten.setOpaque(false);
 
-        JTabbedPane tabbedPane = new JTabbedPane();
-        tabbedPane.setBackground(BG_CARD);
-        tabbedPane.addTab("Peminjaman Buku", buatPanelPinjam());
-        tabbedPane.addTab("Pengembalian & Denda Keterlambatan", buatPanelKembali());
+        tabs.addTab("Peminjaman", buatPanelPinjam());
+        tabs.addTab("Pengembalian & Denda", buatPanelKembali());
 
-        JPanel kartuTabel = new JPanel(new BorderLayout(8, 8));
-        kartuTabel.setBackground(BG_CARD);
-        kartuTabel.setBorder(new CompoundBorder(
-            new LineBorder(BORDER_SOFT, 1, true),
-            new EmptyBorder(14, 16, 14, 16)
-        ));
+        tblPeminjaman.setRowHeight(28);
+        tblPeminjaman.setFillsViewportHeight(true);
+        tblPeminjaman.setDefaultEditor(Object.class, null);
+        tblPeminjaman.getTableHeader().setFont(new Font("SansSerif", Font.BOLD, 12));
 
         JLabel lblTabel = new JLabel("Daftar Transaksi Sirkulasi");
         lblTabel.setFont(new Font("SansSerif", Font.BOLD, 14));
-        lblTabel.setForeground(TEXT_PRIMARY);
 
-        tblPeminjaman.setRowHeight(26);
-        tblPeminjaman.getTableHeader().setFont(new Font("SansSerif", Font.BOLD, 12));
-        tblPeminjaman.setFillsViewportHeight(true);
+        JPanel navigasi = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        navigasi.setOpaque(false);
+        navigasi.add(btnSebelum);
+        navigasi.add(lblHalaman);
+        navigasi.add(btnBerikut);
 
-        JScrollPane scrollTabel = new JScrollPane(tblPeminjaman);
-        scrollTabel.setBorder(new LineBorder(BORDER_SOFT, 1, true));
-
+        JPanel kartuTabel = kartu(new BorderLayout(8, 8));
         kartuTabel.add(lblTabel, BorderLayout.NORTH);
-        kartuTabel.add(scrollTabel, BorderLayout.CENTER);
+        kartuTabel.add(new JScrollPane(tblPeminjaman), BorderLayout.CENTER);
+        kartuTabel.add(navigasi, BorderLayout.SOUTH);
 
-        konten.add(tabbedPane, BorderLayout.NORTH);
+        konten.add(tabs, BorderLayout.NORTH);
         konten.add(kartuTabel, BorderLayout.CENTER);
+
+        // Responsif: lebar -> form di kiri, sempit -> form di atas tabel
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                boolean lebar = getWidth() >= BATAS_LEBAR;
+                if (lebar == modeLebar) {
+                    return;
+                }
+                modeLebar = lebar;
+                konten.remove(tabs);
+                konten.add(tabs, lebar ? BorderLayout.WEST : BorderLayout.NORTH);
+                susunForm();
+                konten.revalidate();
+                konten.repaint();
+            }
+        });
         return konten;
     }
 
-    private JPanel buatPanelPinjam() {
-        JPanel card = new JPanel(new GridBagLayout());
+    private JPanel kartu(LayoutManager layout) {
+        JPanel card = new JPanel(layout);
         card.setBackground(BG_CARD);
         card.setBorder(new CompoundBorder(
-            new LineBorder(BORDER_SOFT, 1, true),
-            new EmptyBorder(16, 18, 16, 18)
-        ));
-
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(6, 8, 6, 8);
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-
-        int row = 0;
-        row = tambahBarisField(card, gbc, row, "No. Peminjaman", txtNoPinjam, "ID Anggota", txtIdAnggota);
-        row = tambahBarisField(card, gbc, row, "ID Petugas", txtIdPetugas, "ID Buku", txtIdBuku);
-        row = tambahBarisField(card, gbc, row, "Jumlah (Qty)", txtQty, "Kondisi Pinjam", txtKondisiPinjam);
-
-        gbc.gridx = 0;
-        gbc.gridy = row;
-        gbc.weightx = 0;
-        card.add(new JLabel("Tanggal Pinjam (YYYY-MM-DD)"), gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1;
-        card.add(txtTglPinjam, gbc);
-
-        gbc.gridx = 2;
-        gbc.gridwidth = 2;
-        gbc.weightx = 1;
-        card.add(btnSimpanPinjam, gbc);
-        gbc.gridwidth = 1;
-
+            new LineBorder(BORDER_SOFT, 1, true), new EmptyBorder(14, 16, 14, 16)));
         return card;
     }
 
-    private int tambahBarisField(
-            JPanel panel,
-            GridBagConstraints gbc,
-            int row,
-            String labelKiri,
-            JTextField fieldKiri,
-            String labelKanan,
-            JTextField fieldKanan
-    ) {
-        gbc.gridy = row;
-
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        panel.add(new JLabel(labelKiri), gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1;
-        panel.add(fieldKiri, gbc);
-
-        gbc.gridx = 2;
-        gbc.weightx = 0;
-        panel.add(new JLabel(labelKanan), gbc);
-
-        gbc.gridx = 3;
-        gbc.weightx = 1;
-        panel.add(fieldKanan, gbc);
-
-        return row + 1;
+    private JPanel buatPanelPinjam() {
+        formPinjam = kartu(new GridBagLayout());
+        susunForm();
+        return formPinjam;
     }
 
     private JPanel buatPanelKembali() {
-        JPanel card = new JPanel(new BorderLayout(10, 10));
-        card.setBackground(BG_CARD);
-        card.setBorder(new CompoundBorder(
-            new LineBorder(BORDER_SOFT, 1, true),
-            new EmptyBorder(16, 18, 16, 18)
-        ));
-
-        JPanel cariPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        cariPanel.setOpaque(false);
-        cariPanel.add(new JLabel("No. Peminjaman:"));
-        cariPanel.add(txtCariNoPinjam);
-        cariPanel.add(btnCariPinjam);
-
+        formKembali = kartu(new GridBagLayout());
         txtInfoBukuDipinjam.setEditable(false);
-        txtInfoBukuDipinjam.setFont(new Font("Monospaced", Font.PLAIN, 12));
-        txtInfoBukuDipinjam.setBackground(BG_CANVAS);
-        txtInfoBukuDipinjam.setBorder(new EmptyBorder(8, 10, 8, 10));
+        txtInfoBukuDipinjam.setLineWrap(true);
+        txtInfoBukuDipinjam.setWrapStyleWord(true);
+        susunForm();
+        return formKembali;
+    }
 
-        JScrollPane scrollInfo = new JScrollPane(txtInfoBukuDipinjam);
-        scrollInfo.setBorder(new LineBorder(BORDER_SOFT, 1, true));
+    // Mode lebar: 1 pasang label-field per baris. Mode sempit: 2 pasang.
+    private void susunForm() {
+        int pasang = modeLebar ? 1 : 2;
+        if (formPinjam != null) {
+            susun(formPinjam, pasang, new String[]{
+                "No. Peminjaman", "ID Anggota", "ID Petugas", "ID Buku",
+                "Jumlah", "Kondisi Pinjam", "Tanggal Pinjam"
+            }, new JComponent[]{
+                txtNoPinjam, txtIdAnggota, txtIdPetugas, txtIdBuku,
+                txtQty, txtKondisiPinjam, txtTglPinjam
+            }, btnSimpanPinjam);
+        }
+        if (formKembali != null) {
+            if (scrollInfo == null) {
+                scrollInfo = new JScrollPane(txtInfoBukuDipinjam);
+                scrollInfo.setMinimumSize(new Dimension(200, 60));
+            }
+            susun(formKembali, pasang, new String[]{
+                "No. Peminjaman", "", "Detail Buku", "Tanggal Kembali", "Kondisi Kembali", "Hasil"
+            }, new JComponent[]{
+                txtCariNoPinjam, btnCariPinjam, scrollInfo, txtTglKembali, cmbKondisiKembali, lblHasilDenda
+            }, btnProsesKembali);
+        }
+    }
 
-        JPanel aksiPanel = new JPanel(new GridBagLayout());
-        aksiPanel.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(6, 8, 6, 8);
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
+    private void susun(JPanel panel, int pasang, String[] label, JComponent[] isi, JButton tombol) {
+        panel.removeAll();
+        GridBagConstraints g = new GridBagConstraints();
+        g.insets = new Insets(4, 6, 4, 6);
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.anchor = GridBagConstraints.WEST;
+        for (int i = 0; i < isi.length; i++) {
+            g.gridy = i / pasang;
+            g.gridx = (i % pasang) * 2;
+            g.weightx = 0;
+            panel.add(new JLabel(label[i]), g);
+            g.gridx++;
+            g.weightx = 1;
+            panel.add(isi[i], g);
+        }
+        g.gridy = (isi.length + pasang - 1) / pasang;
+        g.gridx = 0;
+        g.gridwidth = pasang * 2;
+        panel.add(tombol, g);
+    }
 
-        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0;
-        aksiPanel.add(new JLabel("Tanggal Kembali (YYYY-MM-DD)"), gbc);
-        gbc.gridx = 1; gbc.weightx = 1;
-        aksiPanel.add(txtTglKembali, gbc);
-
-        gbc.gridx = 2; gbc.weightx = 0;
-        aksiPanel.add(new JLabel("Kondisi Kembali"), gbc);
-        gbc.gridx = 3; gbc.weightx = 1;
-        aksiPanel.add(cmbKondisiKembali, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0;
-        aksiPanel.add(new JLabel("Hasil Perhitungan"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2; gbc.weightx = 1;
-        lblHasilDenda.setFont(new Font("SansSerif", Font.BOLD, 12));
-        lblHasilDenda.setForeground(TEXT_PRIMARY);
-        aksiPanel.add(lblHasilDenda, gbc);
-
-        gbc.gridx = 3; gbc.gridwidth = 1; gbc.weightx = 0.5;
-        aksiPanel.add(btnProsesKembali, gbc);
-
-        card.add(cariPanel, BorderLayout.NORTH);
-        card.add(scrollInfo, BorderLayout.CENTER);
-        card.add(aksiPanel, BorderLayout.SOUTH);
-
-        return card;
+    public void kosongkanFormPinjam() {
+        txtNoPinjam.setText("");
+        txtIdAnggota.setText("");
+        txtIdBuku.setText("");
+        txtQty.setText("1");
+        txtNoPinjam.requestFocusInWindow();
     }
 
     private void stylingKomponen() {
+        txtNoPinjam.putClientProperty("JTextField.placeholderText", "Contoh: PJM-001");
+        txtTglPinjam.putClientProperty("JTextField.placeholderText", "YYYY-MM-DD");
+        txtTglKembali.putClientProperty("JTextField.placeholderText", "YYYY-MM-DD");
+        txtTglPinjam.setText(java.time.LocalDate.now().toString());
+        txtTglKembali.setText(java.time.LocalDate.now().toString());
+
         btnSimpanPinjam.setBackground(ACCENT_DARK);
         btnSimpanPinjam.setForeground(Color.WHITE);
         btnSimpanPinjam.setFocusPainted(false);

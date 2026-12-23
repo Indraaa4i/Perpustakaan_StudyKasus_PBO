@@ -2,15 +2,21 @@ package controller;
 
 import model.DetailPeminjaman;
 import model.Peminjaman;
+import config.DatabaseConfig;
+import dao.SirkulasiDAO;
 import service.SirkulasiService;
 import view.TransaksiSirkulasiPanel;
 
 import javax.swing.JOptionPane;
+import javax.swing.SwingWorker;
+import java.sql.Connection;
 import java.time.LocalDate;
 import java.util.List;
 
 public class SirkulasiController {
 
+    private static final int UKURAN = 50;
+    private int halaman = 0;
     private final SirkulasiService service;
     private final TransaksiSirkulasiPanel view;
 
@@ -25,6 +31,8 @@ public class SirkulasiController {
         view.btnSimpanPinjam.addActionListener(e -> prosesPinjam());
         view.btnCariPinjam.addActionListener(e -> cariPinjam());
         view.btnProsesKembali.addActionListener(e -> prosesKembali());
+        view.btnSebelum.addActionListener(e -> { halaman--; muatTabel(); });
+        view.btnBerikut.addActionListener(e -> { halaman++; muatTabel(); });
     }
 
     private void prosesPinjam() {
@@ -49,6 +57,8 @@ public class SirkulasiController {
                 view,
                 "Peminjaman berhasil disimpan. Batas kembali: " + hasil.getBatasKembali()
             );
+            view.kosongkanFormPinjam();
+            halaman = 0;
             muatTabel();
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(
@@ -106,6 +116,7 @@ public class SirkulasiController {
                 + "Hari terlambat: " + hasil.getHariTerlambat() + "\n"
                 + "Total denda: Rp" + hasil.getTotalDenda()
             );
+            halaman = 0;
             muatTabel();
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(
@@ -118,25 +129,44 @@ public class SirkulasiController {
     }
 
     public void muatTabel() {
-        try {
-            view.tableModel.setRowCount(0);
-            List<Peminjaman> daftar = service.getDaftarPeminjaman();
-            for (Peminjaman p : daftar) {
-                view.tableModel.addRow(new Object[]{
-                    p.getId(),
-                    p.getNoPeminjaman(),
-                    p.getIdAnggota(),
-                    p.getIdPetugas(),
-                    p.getTanggalPinjam(),
-                    p.getBatasKembali(),
-                    p.getTanggalKembali(),
-                    p.getHariTerlambat(),
-                    p.getTotalDenda(),
-                    p.getStatus()
-                });
+        final int diminta = halaman;
+        view.btnSebelum.setEnabled(false);
+        view.btnBerikut.setEnabled(false);
+        view.lblHalaman.setText("Memuat...");
+
+        new SwingWorker<List<Peminjaman>, Void>() {
+            @Override
+            protected List<Peminjaman> doInBackground() throws Exception {
+                // Koneksi terpisah agar tidak bentrok dengan transaksi simpan
+                try (Connection c = DatabaseConfig.getConnection()) {
+                    // Ambil 1 baris ekstra untuk tahu apakah ada halaman berikutnya
+                    return new SirkulasiDAO(c).findPage(UKURAN + 1, diminta * UKURAN);
+                }
             }
-        } catch (Exception ex) {
-            System.err.println("Gagal memuat daftar peminjaman: " + ex.getMessage());
-        }
+
+            @Override
+            protected void done() {
+                if (diminta != halaman) {
+                    return; // hasil lama, abaikan
+                }
+                try {
+                    List<Peminjaman> daftar = get();
+                    view.tableModel.setRowCount(0);
+                    for (Peminjaman p : daftar.subList(0, Math.min(UKURAN, daftar.size()))) {
+                        view.tableModel.addRow(new Object[]{
+                            p.getId(), p.getNoPeminjaman(), p.getIdAnggota(), p.getIdPetugas(),
+                            p.getTanggalPinjam(), p.getBatasKembali(), p.getTanggalKembali(),
+                            p.getHariTerlambat(), p.getTotalDenda(), p.getStatus()
+                        });
+                    }
+                    view.lblHalaman.setText("Halaman " + (diminta + 1));
+                    view.btnBerikut.setEnabled(daftar.size() > UKURAN);
+                } catch (Exception ex) {
+                    view.lblHalaman.setText("Gagal memuat data");
+                    System.err.println("Gagal memuat daftar peminjaman: " + ex.getMessage());
+                }
+                view.btnSebelum.setEnabled(diminta > 0);
+            }
+        }.execute();
     }
 }
