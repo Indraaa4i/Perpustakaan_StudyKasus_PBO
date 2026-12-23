@@ -1,169 +1,127 @@
 package controller;
 
-import config.DatabaseConfig;
-import dao.SirkulasiDAO;
-import model.DetailPeminjaman;
-import model.Peminjaman;
-import network.SirkulasiWebSocketClient;
-import service.SirkulasiService;
+import api.ApiClient;
+import api.RealtimeClient;
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import view.TransaksiSirkulasiPanel;
 
+import javax.swing.JDialog;
 import javax.swing.JOptionPane;
-import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
-import java.sql.Connection;
-import java.time.LocalDate;
-import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 
 public class SirkulasiController {
+    private static final String[] KOLOM = {
+        "id", "no_peminjaman", "id_anggota", "id_petugas", "tanggal_pinjam",
+        "batas_kembali", "tanggal_kembali", "hari_terlambat", "total_denda", "status"
+    };
 
-    private static final int UKURAN = 50;
-    private static final String WS_URI = "ws://localhost:8080";
-
-    private int halaman = 0;
-    private final SirkulasiService service;
     private final TransaksiSirkulasiPanel view;
-    private SirkulasiWebSocketClient wsClient;
+    private final ApiClient api = new ApiClient();
+    private final RealtimeClient realtime;
+    private final String idAplikasi = UUID.randomUUID().toString();
+    private int halaman = 0;
 
-    public SirkulasiController(SirkulasiService service, TransaksiSirkulasiPanel view) {
-        this.service = service;
+    public SirkulasiController(TransaksiSirkulasiPanel view) {
         this.view = view;
-        initListeners();
-        initWebSocket();
-        muatTabel();
-    }
-
-    private void initListeners() {
+        this.realtime = new RealtimeClient(this::terimaPesan);
         view.btnSimpanPinjam.addActionListener(e -> prosesPinjam());
         view.btnCariPinjam.addActionListener(e -> cariPinjam());
         view.btnProsesKembali.addActionListener(e -> prosesKembali());
-        view.btnSebelum.addActionListener(e -> {
-            halaman--;
-            muatTabel();
-        });
-        view.btnBerikut.addActionListener(e -> {
-            halaman++;
-            muatTabel();
-        });
+        view.btnSebelum.addActionListener(e -> { halaman--; muatTabel(); });
+        view.btnBerikut.addActionListener(e -> { halaman++; muatTabel(); });
+        muatTabel();
     }
 
-    private void initWebSocket() {
-        try {
-            wsClient = new SirkulasiWebSocketClient(WS_URI, rawMessage ->
-                SwingUtilities.invokeLater(this::muatTabel)
-            );
-            wsClient.connect();
-        } catch (Exception ex) {
-            System.err.println("WebSocket client tidak dapat diinisialisasi: " + ex.getMessage());
-        }
-    }
+    // Semua panggilan API berjalan di background agar UI tidak macet
+    private void jalankan(Callable<JsonObject> tugas, Consumer<JsonObject> sukses, Runnable selesai) {
+        new SwingWorker<JsonObject, Void>() {
+            @Override
+            protected JsonObject doInBackground() throws Exception {
+                return tugas.call();
+            }
 
-    private void notifikasiRealtime(String aksi, String noPeminjaman) {
-        if (wsClient == null || !wsClient.isOpen()) {
-            return;
-        }
-        try {
-            wsClient.kirimEventSirkulasi(aksi, noPeminjaman);
-        } catch (Exception ex) {
-            System.err.println("Gagal mengirim event WebSocket: " + ex.getMessage());
-        }
+            @Override
+            protected void done() {
+                selesai.run();
+                try {
+                    sukses.accept(get());
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    String pesan = ex.getCause().getMessage();
+                    JOptionPane.showMessageDialog(view,
+                            pesan != null ? pesan : "Server PHP tidak dapat dihubungi.",
+                            "Gagal", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private void prosesPinjam() {
+        Map<String, Object> data;
         try {
-            String noPinjam = view.txtNoPinjam.getText().trim();
-            long idAnggota = Long.parseLong(view.txtIdAnggota.getText().trim());
-            long idPetugas = Long.parseLong(view.txtIdPetugas.getText().trim());
-            long idBuku = Long.parseLong(view.txtIdBuku.getText().trim());
-            int qty = Integer.parseInt(view.txtQty.getText().trim());
-            LocalDate tglPinjam = LocalDate.parse(view.txtTglPinjam.getText().trim());
-
-            Peminjaman hasil = service.pinjamBuku(
-                noPinjam,
-                idAnggota,
-                idPetugas,
-                idBuku,
-                qty,
-                view.txtKondisiPinjam.getText().trim(),
-                tglPinjam
-            );
-
-            JOptionPane.showMessageDialog(
-                view,
-                "Peminjaman berhasil disimpan. Batas kembali: " + hasil.getBatasKembali()
-            );
+            data = Map.of(
+                "noPeminjaman", view.txtNoPinjam.getText().trim(),
+                "idAnggota", Long.parseLong(view.txtIdAnggota.getText().trim()),
+                "idPetugas", Long.parseLong(view.txtIdPetugas.getText().trim()),
+                "idBuku", Long.parseLong(view.txtIdBuku.getText().trim()),
+                "qty", Integer.parseInt(view.txtQty.getText().trim()),
+                "kondisiPinjam", view.txtKondisiPinjam.getText().trim(),
+                "tanggalPinjam", view.txtTglPinjam.getText().trim());
+        } catch (NumberFormatException ex) {
+            JOptionPane.showMessageDialog(view, "ID dan jumlah harus berupa angka.");
+            return;
+        }
+        view.btnSimpanPinjam.setEnabled(false);
+        jalankan(() -> api.post("/peminjaman", data), hasil -> {
+            siarkan("PEMINJAMAN", "Peminjaman baru: " + data.get("noPeminjaman"));
             view.kosongkanFormPinjam();
             halaman = 0;
             muatTabel();
-            notifikasiRealtime("PINJAM", noPinjam);
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(
-                view,
-                ex.getMessage(),
-                "Gagal Memproses Peminjaman",
-                JOptionPane.ERROR_MESSAGE
-            );
-        }
+            JOptionPane.showMessageDialog(view, "Peminjaman berhasil. Batas kembali: "
+                    + hasil.get("batasKembali").getAsString());
+        }, () -> view.btnSimpanPinjam.setEnabled(true));
     }
 
     private void cariPinjam() {
-        try {
-            Peminjaman p = service.cariTransaksiUntukKembali(view.txtCariNoPinjam.getText().trim());
-            StringBuilder sb = new StringBuilder();
-            sb.append("No. Pinjam: ").append(p.getNoPeminjaman())
-              .append(" | Status: ").append(p.getStatus())
-              .append(" | Batas Kembali: ").append(p.getBatasKembali()).append("\n");
-
-            for (DetailPeminjaman d : p.getDetails()) {
-                sb.append("- Buku [ID ").append(d.getIdBuku()).append("] ")
-                  .append(d.getJudulBuku())
-                  .append(" | Qty: ").append(d.getQty())
-                  .append(" | Kondisi Pinjam: ").append(d.getKondisiPinjam()).append("\n");
+        String no = view.txtCariNoPinjam.getText().trim();
+        jalankan(() -> api.get("/peminjaman/cari?no=" + ApiClient.encode(no)), p -> {
+            StringBuilder sb = new StringBuilder("No. Pinjam: " + teks(p, "no_peminjaman")
+                    + " | Status: " + teks(p, "status")
+                    + " | Batas Kembali: " + teks(p, "batas_kembali") + "\n");
+            for (JsonElement e : p.getAsJsonArray("details")) {
+                JsonObject d = e.getAsJsonObject();
+                sb.append("- Buku [ID ").append(teks(d, "id_buku")).append("] ").append(teks(d, "judul"))
+                  .append(" | Qty: ").append(teks(d, "qty"))
+                  .append(" | Kondisi Pinjam: ").append(teks(d, "kondisi_pinjam")).append("\n");
             }
             view.txtInfoBukuDipinjam.setText(sb.toString());
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(
-                view,
-                ex.getMessage(),
-                "Pencarian Gagal",
-                JOptionPane.ERROR_MESSAGE
-            );
-        }
+        }, () -> { });
     }
 
     private void prosesKembali() {
-        try {
-            String noPinjam = view.txtCariNoPinjam.getText().trim();
-            LocalDate tglKembali = LocalDate.parse(view.txtTglKembali.getText().trim());
-            String kondisiKembali = (String) view.cmbKondisiKembali.getSelectedItem();
-
-            Peminjaman hasil = service.prosesPengembalian(
-                noPinjam,
-                tglKembali,
-                kondisiKembali
-            );
-
-            view.lblHasilDenda.setText(
-                "Keterlambatan: " + hasil.getHariTerlambat() + " hari | Total Denda: Rp" + hasil.getTotalDenda()
-            );
-
-            JOptionPane.showMessageDialog(
-                view,
-                "Pengembalian berhasil diproses.\n"
-                + "Hari terlambat: " + hasil.getHariTerlambat() + "\n"
-                + "Total denda: Rp" + hasil.getTotalDenda()
-            );
+        Map<String, Object> data = Map.of(
+                "noPeminjaman", view.txtCariNoPinjam.getText().trim(),
+                "tanggalKembali", view.txtTglKembali.getText().trim(),
+                "kondisiKembali", String.valueOf(view.cmbKondisiKembali.getSelectedItem()));
+        view.btnProsesKembali.setEnabled(false);
+        jalankan(() -> api.post("/pengembalian", data), hasil -> {
+            String ringkas = "Keterlambatan: " + teks(hasil, "hariTerlambat")
+                    + " hari | Total Denda: Rp" + teks(hasil, "totalDenda");
+            view.lblHasilDenda.setText(ringkas);
+            siarkan("PENGEMBALIAN", "Pengembalian " + data.get("noPeminjaman") + ". " + ringkas);
             halaman = 0;
             muatTabel();
-            notifikasiRealtime("KEMBALI", noPinjam);
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(
-                view,
-                ex.getMessage(),
-                "Gagal Memproses Pengembalian",
-                JOptionPane.ERROR_MESSAGE
-            );
-        }
+            JOptionPane.showMessageDialog(view, "Pengembalian berhasil.\n" + ringkas);
+        }, () -> view.btnProsesKembali.setEnabled(true));
     }
 
     public void muatTabel() {
@@ -171,49 +129,44 @@ public class SirkulasiController {
         view.btnSebelum.setEnabled(false);
         view.btnBerikut.setEnabled(false);
         view.lblHalaman.setText("Memuat...");
-
-        new SwingWorker<List<Peminjaman>, Void>() {
-            @Override
-            protected List<Peminjaman> doInBackground() throws Exception {
-                // Koneksi terpisah agar tidak bentrok dengan transaksi simpan
-                try (Connection c = DatabaseConfig.getConnection()) {
-                    // Ambil 1 baris ekstra untuk tahu apakah ada halaman berikutnya
-                    return new SirkulasiDAO(c).findPage(UKURAN + 1, diminta * UKURAN);
-                }
+        jalankan(() -> api.get("/peminjaman?page=" + (diminta + 1)), json -> {
+            if (diminta != halaman) {
+                return;
             }
-
-            @Override
-            protected void done() {
-                if (diminta != halaman) {
-                    return; // hasil lama, abaikan
+            view.tableModel.setRowCount(0);
+            for (JsonElement e : json.getAsJsonArray("data")) {
+                JsonObject p = e.getAsJsonObject();
+                Object[] baris = new Object[KOLOM.length];
+                for (int i = 0; i < KOLOM.length; i++) {
+                    baris[i] = teks(p, KOLOM[i]);
                 }
-                try {
-                    List<Peminjaman> daftar = get();
-                    view.tableModel.setRowCount(0);
-                    for (Peminjaman p : daftar.subList(0, Math.min(UKURAN, daftar.size()))) {
-                        view.tableModel.addRow(new Object[]{
-                            p.getId(), p.getNoPeminjaman(), p.getIdAnggota(), p.getIdPetugas(),
-                            p.getTanggalPinjam(), p.getBatasKembali(), p.getTanggalKembali(),
-                            p.getHariTerlambat(), p.getTotalDenda(), p.getStatus()
-                        });
-                    }
-                    view.lblHalaman.setText("Halaman " + (diminta + 1));
-                    view.btnBerikut.setEnabled(daftar.size() > UKURAN);
-                } catch (Exception ex) {
-                    view.lblHalaman.setText("Gagal memuat data");
-                    System.err.println("Gagal memuat daftar peminjaman: " + ex.getMessage());
-                }
-                view.btnSebelum.setEnabled(diminta > 0);
+                view.tableModel.addRow(baris);
             }
-        }.execute();
+            view.lblHalaman.setText("Halaman " + (diminta + 1));
+            view.btnBerikut.setEnabled(json.get("adaBerikutnya").getAsBoolean());
+        }, () -> view.btnSebelum.setEnabled(diminta > 0));
     }
 
-    public void tutupKoneksiRealtime() {
-        if (wsClient != null) {
-            try {
-                wsClient.close();
-            } catch (Exception ignored) {
-            }
+    private String teks(JsonObject o, String kunci) {
+        JsonElement e = o.get(kunci);
+        return e == null || e.isJsonNull() ? "" : e.getAsString();
+    }
+
+    private void siarkan(String jenis, String pesan) {
+        realtime.kirim(new Gson().toJson(Map.of("jenis", jenis, "pesan", pesan, "pengirim", idAplikasi)));
+    }
+
+    // Realtime: tabel ter-update + notifikasi di aplikasi lain
+    private void terimaPesan(String mentah) {
+        JsonObject m = JsonParser.parseString(mentah).getAsJsonObject();
+        if (idAplikasi.equals(teks(m, "pengirim"))) {
+            return;
         }
+        muatTabel();
+        String judul = "PENGEMBALIAN".equals(teks(m, "jenis")) ? "Pengembalian & Denda" : "Peminjaman Baru";
+        JDialog notif = new JOptionPane(teks(m, "pesan"), JOptionPane.INFORMATION_MESSAGE)
+                .createDialog(view, judul);
+        notif.setModal(false);
+        notif.setVisible(true);
     }
 }
