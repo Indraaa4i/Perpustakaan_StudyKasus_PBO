@@ -1,20 +1,24 @@
 package view.buku;
 
-import java.awt.BorderLayout;
+import com.formdev.flatlaf.FlatClientProperties;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Frame;
+import java.awt.event.KeyEvent;
+import java.util.Collections;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import model.Buku;
 import model.Kategori;
 import net.miginfocom.swing.MigLayout;
@@ -22,12 +26,13 @@ import net.miginfocom.swing.MigLayout;
 public class BukuFormDialog extends JDialog {
 
     private static final Color BG_HEADER = Color.WHITE;
-    private static final Color BG_BODY = new Color(0xF8FAFC);
+    private static final Color BG_BODY = new Color(0xF1F5F9);
     private static final Color BORDER_SOFT = new Color(0xE2E8F0);
     private static final Color TEXT_PRIMARY = new Color(0x0F172A);
     private static final Color TEXT_MUTED = new Color(0x64748B);
     private static final Color ACCENT_PRIMARY = new Color(0x2563EB);
 
+    private final List<Kategori> daftarKategori;
     private final JComboBox<Kategori> cmbKategori = new JComboBox<>();
     private final JTextField txtIsbn = new JTextField(20);
     private final JTextField txtJudul = new JTextField(25);
@@ -44,22 +49,23 @@ public class BukuFormDialog extends JDialog {
 
     public BukuFormDialog(Frame owner, List<Kategori> daftarKategori, Buku bukuEdit) {
         super(owner, bukuEdit == null ? "Tambah Data Buku" : "Edit Data Buku", true);
+        this.daftarKategori = (daftarKategori != null) ? daftarKategori : Collections.emptyList();
         this.bukuEdit = bukuEdit;
 
-        initializeUI(daftarKategori);
+        initializeUI();
         setupEventHandler();
         loadInitializeData();
 
-        setMinimumSize(new Dimension(500, 0));
+        setMinimumSize(new Dimension(520, 0));
         pack();
         setLocationRelativeTo(owner);
     }
 
-    private void initializeUI(List<Kategori> daftarKategori) {
-        setLayout(new BorderLayout());
+    private void initializeUI() {
+        setLayout(new MigLayout("fill, wrap 1, insets 0, gap 0", "[grow, fill]", "[][grow, fill][]"));
 
         // Header dialog
-        JPanel header = new JPanel(new MigLayout("wrap 1, insets 16 24, gap 0 2, fillx", "[grow]"));
+        JPanel header = new JPanel(new MigLayout("wrap 1, insets 16 24, gap 0 2", "[grow, fill]"));
         header.setBackground(BG_HEADER);
         header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER_SOFT));
 
@@ -74,21 +80,20 @@ public class BukuFormDialog extends JDialog {
         header.add(lblTitle);
         header.add(lblSub);
 
-        // Form body: aturan layout/kolom di level MigLayout untuk menghindari constraint berulang
+        // Form body dengan column constraint di level MigLayout
         JPanel formBody = new JPanel(new MigLayout(
             "wrap 2, insets 20 24, gap 12 10, fillx",
             "[right, 105!][grow, fill]"
         ));
         formBody.setBackground(BG_BODY);
 
-        for (Kategori k : daftarKategori) {
-            cmbKategori.addItem(k);
-        }
-
-        txtIsbn.putClientProperty("JTextField.placeholderText", "978-xxx-xxx-xxx-x");
-        txtJudul.putClientProperty("JTextField.placeholderText", "Judul lengkap buku");
-        txtPenulis.putClientProperty("JTextField.placeholderText", "Nama penulis");
-        txtPenerbit.putClientProperty("JTextField.placeholderText", "Nama penerbit");
+        configureTextField(txtIsbn, "978-xxx-xxx-xxx-x");
+        configureTextField(txtJudul, "Judul lengkap buku");
+        configureTextField(txtPenulis, "Nama penulis");
+        configureTextField(txtPenerbit, "Nama penerbit");
+        txtTahun.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "2024");
+        txtStok.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "1");
+        chkAktif.setOpaque(false);
 
         formBody.add(new JLabel("Kategori:"));
         formBody.add(cmbKategori);
@@ -106,7 +111,7 @@ public class BukuFormDialog extends JDialog {
         formBody.add(txtPenerbit);
 
         formBody.add(new JLabel("Tahun Terbit:"));
-        formBody.add(txtTahun, "split 3");
+        formBody.add(txtTahun, "split 3, growx");
         formBody.add(new JLabel("Stok:"), "gapleft 12");
         formBody.add(txtStok, "growx");
 
@@ -114,24 +119,23 @@ public class BukuFormDialog extends JDialog {
         formBody.add(chkAktif);
 
         // Footer tombol aksi
-        btnSimpan.putClientProperty("JButton.buttonType", "roundRect");
+        btnSimpan.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
         btnSimpan.setBackground(ACCENT_PRIMARY);
         btnSimpan.setForeground(Color.WHITE);
         btnSimpan.setFocusPainted(false);
 
-        btnBatal.putClientProperty("JButton.buttonType", "roundRect");
+        btnBatal.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
         btnBatal.setFocusPainted(false);
 
-        JPanel footer = new JPanel(new MigLayout("insets 12 24, gap 8 0, fillx", "[grow][][]"));
+        JPanel footer = new JPanel(new MigLayout("insets 12 24, gap 8 0, fillx", "push[][]"));
         footer.setBackground(BG_HEADER);
         footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER_SOFT));
-        footer.add(new JLabel());
         footer.add(btnBatal);
         footer.add(btnSimpan);
 
-        add(header, BorderLayout.NORTH);
-        add(formBody, BorderLayout.CENTER);
-        add(footer, BorderLayout.SOUTH);
+        add(header);
+        add(formBody);
+        add(footer);
 
         getRootPane().setDefaultButton(btnSimpan);
     }
@@ -139,18 +143,28 @@ public class BukuFormDialog extends JDialog {
     private void setupEventHandler() {
         btnBatal.addActionListener(e -> dispose());
         btnSimpan.addActionListener(e -> simpanData());
+        getRootPane().registerKeyboardAction(
+            e -> dispose(),
+            KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+            JComponent.WHEN_IN_FOCUSED_WINDOW
+        );
     }
 
     private void loadInitializeData() {
+        cmbKategori.removeAllItems();
+        for (Kategori k : daftarKategori) {
+            cmbKategori.addItem(k);
+        }
+
         if (bukuEdit == null) {
             txtTahun.setText("2024");
             txtStok.setText("1");
             return;
         }
 
-        txtIsbn.setText(bukuEdit.getIsbn());
-        txtJudul.setText(bukuEdit.getJudul());
-        txtPenulis.setText(bukuEdit.getPenulis());
+        txtIsbn.setText(bukuEdit.getIsbn() != null ? bukuEdit.getIsbn() : "");
+        txtJudul.setText(bukuEdit.getJudul() != null ? bukuEdit.getJudul() : "");
+        txtPenulis.setText(bukuEdit.getPenulis() != null ? bukuEdit.getPenulis() : "");
         txtPenerbit.setText(bukuEdit.getPenerbit() != null ? bukuEdit.getPenerbit() : "");
         txtTahun.setText(String.valueOf(bukuEdit.getTahunTerbit()));
         txtStok.setText(String.valueOf(bukuEdit.getStok()));
@@ -163,6 +177,11 @@ public class BukuFormDialog extends JDialog {
                 break;
             }
         }
+    }
+
+    private void configureTextField(JTextField field, String placeholder) {
+        field.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
+        field.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, true);
     }
 
     private void simpanData() {

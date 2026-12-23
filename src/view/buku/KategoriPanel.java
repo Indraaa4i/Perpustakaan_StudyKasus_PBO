@@ -1,7 +1,9 @@
 package view.buku;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import java.awt.Color;
 import java.awt.Font;
+import java.util.Collections;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -32,8 +34,8 @@ public class KategoriPanel extends JPanel {
     private final JButton btnSimpan = new JButton("Simpan Kategori");
     private final JButton btnReset = new JButton("Reset");
     private final JButton btnHapus = new JButton("Hapus Terpilih");
-    private final JLabel lblFormTitle = new JLabel("Tambah Kategori");
-    private final JLabel lblCount = new JLabel("0 kategori");
+    private final JLabel lblFormTitle = new JLabel();
+    private final JLabel lblCount = new JLabel();
 
     private final DefaultTableModel tableModel;
     private final JTable tableKategori;
@@ -48,15 +50,18 @@ public class KategoriPanel extends JPanel {
             }
         };
         tableKategori = new JTable(tableModel);
+
         initializeUI();
+        setupEventHandler();
+        loadInitializeData();
     }
 
     private void initializeUI() {
-        setLayout(new MigLayout("fill, insets 24, gap 16", "[330!][grow, fill]", "[][grow]"));
+        setLayout(new MigLayout("fill, insets 24, gap 16", "[330!, fill][grow, fill]", "[][grow, fill]"));
         setBackground(BG_CONTENT);
 
-        // Header bagian halaman
-        JPanel pageHead = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 2", "[grow]"));
+        // Header halaman
+        JPanel pageHead = new JPanel(new MigLayout("wrap 1, insets 0, gap 0 2", "[grow, fill]"));
         pageHead.setOpaque(false);
 
         JLabel lblTitle = new JLabel("Kategori Koleksi");
@@ -71,38 +76,42 @@ public class KategoriPanel extends JPanel {
         pageHead.add(lblSub);
 
         // Form Card (kiri)
-        txtKode.putClientProperty("JTextField.placeholderText", "Misal: KTG-01");
-        txtNama.putClientProperty("JTextField.placeholderText", "Misal: Teknologi Informasi");
-        txtRak.putClientProperty("JTextField.placeholderText", "Misal: Rak A-02");
+        configureTextField(txtKode, "Misal: KTG-01");
+        configureTextField(txtNama, "Misal: Teknologi Informasi");
+        configureTextField(txtRak, "Misal: Rak A-02");
 
-        styleButton(btnSimpan, ACCENT_PRIMARY, Color.WHITE);
-        btnReset.putClientProperty("JButton.buttonType", "roundRect");
+        stylePrimaryButton(btnSimpan, ACCENT_PRIMARY, Color.WHITE);
+        btnReset.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
         btnReset.setFocusPainted(false);
 
         lblFormTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
         lblFormTitle.setForeground(TEXT_PRIMARY);
 
-        JPanel formCard = new JPanel(new MigLayout("wrap 1, insets 18, gap 0 6, fillx", "[grow, fill]"));
+        JPanel formCard = new JPanel(new MigLayout(
+            "wrap 1, insets 18, gap 0 6, fillx",
+            "[grow, fill]",
+            "[]10[]2[]8[]2[]8[]2[]14[]"
+        ));
         formCard.setBackground(BG_CARD);
         formCard.setBorder(BorderFactory.createLineBorder(BORDER_SOFT));
 
-        formCard.add(lblFormTitle, "gapbottom 8");
+        formCard.add(lblFormTitle);
         formCard.add(createFieldLabel("Kode Kategori"));
-        formCard.add(txtKode, "gapbottom 6");
+        formCard.add(txtKode);
         formCard.add(createFieldLabel("Nama Kategori"));
-        formCard.add(txtNama, "gapbottom 6");
+        formCard.add(txtNama);
         formCard.add(createFieldLabel("Lokasi Rak"));
-        formCard.add(txtRak, "gapbottom 14");
+        formCard.add(txtRak);
 
-        JPanel formActions = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[grow][pref!]"));
+        JPanel formActions = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[grow, fill][]"));
         formActions.setOpaque(false);
-        formActions.add(btnSimpan, "growx");
+        formActions.add(btnSimpan);
         formActions.add(btnReset);
         formCard.add(formActions);
 
         // Table Card (kanan)
         configureTable();
-        styleButton(btnHapus, ACCENT_DANGER, Color.WHITE);
+        stylePrimaryButton(btnHapus, ACCENT_DANGER, Color.WHITE);
 
         JLabel lblTableTitle = new JLabel("Daftar Kategori");
         lblTableTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
@@ -115,17 +124,38 @@ public class KategoriPanel extends JPanel {
         scroll.setBorder(BorderFactory.createLineBorder(BORDER_SOFT));
         scroll.getViewport().setBackground(BG_CARD);
 
-        JPanel tableCard = new JPanel(new MigLayout("fill, insets 16, gap 10", "[][grow][]", "[][grow]"));
+        JPanel tableCard = new JPanel(new MigLayout(
+            "fill, insets 16, gap 10",
+            "[][grow, fill][]",
+            "[][grow, fill]"
+        ));
         tableCard.setBackground(BG_CARD);
         tableCard.setBorder(BorderFactory.createLineBorder(BORDER_SOFT));
         tableCard.add(lblTableTitle);
-        tableCard.add(lblCount, "growx");
+        tableCard.add(lblCount);
         tableCard.add(btnHapus, "wrap");
-        tableCard.add(scroll, "span 3, grow");
+        tableCard.add(scroll, "span 3");
 
-        add(pageHead, "span 2, growx, wrap");
-        add(formCard, "top");
-        add(tableCard, "grow");
+        add(pageHead, "span 2, wrap");
+        add(formCard, "aligny top");
+        add(tableCard);
+    }
+
+    private void setupEventHandler() {
+        // Navigasi input berurutan dengan tombol Enter pada form kategori
+        txtKode.addActionListener(e -> txtNama.requestFocusInWindow());
+        txtNama.addActionListener(e -> txtRak.requestFocusInWindow());
+        txtRak.addActionListener(e -> btnSimpan.doClick());
+    }
+
+    private void loadInitializeData() {
+        clearForm();
+        lblCount.setText("(0 kategori)");
+    }
+
+    private void configureTextField(JTextField field, String placeholder) {
+        field.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
+        field.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, true);
     }
 
     private JLabel createFieldLabel(String text) {
@@ -153,31 +183,36 @@ public class KategoriPanel extends JPanel {
         cols.getColumn(3).setPreferredWidth(140);
     }
 
-    private void styleButton(JButton btn, Color bg, Color fg) {
-        btn.putClientProperty("JButton.buttonType", "roundRect");
+    private void stylePrimaryButton(JButton btn, Color bg, Color fg) {
+        btn.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
         btn.setBackground(bg);
         btn.setForeground(fg);
         btn.setFocusPainted(false);
     }
 
     public void setDataKategori(List<Kategori> list) {
+        List<Kategori> safeList = (list != null) ? list : Collections.emptyList();
         tableModel.setRowCount(0);
-        for (Kategori k : list) {
+        for (Kategori k : safeList) {
             tableModel.addRow(new Object[]{
                 k.getId(), k.getKodeKategori(), k.getNamaKategori(), k.getRakLokasi()
             });
         }
-        lblCount.setText("(" + list.size() + " kategori)");
+        lblCount.setText("(" + safeList.size() + " kategori)");
     }
 
     public void isiFormDariBaris(int row) {
-        if (row < 0) return;
+        if (row < 0 || row >= tableModel.getRowCount()) return;
         selectedId = Integer.parseInt(tableModel.getValueAt(row, 0).toString());
-        txtKode.setText(String.valueOf(tableModel.getValueAt(row, 1)));
-        txtNama.setText(String.valueOf(tableModel.getValueAt(row, 2)));
-        txtRak.setText(String.valueOf(tableModel.getValueAt(row, 3)));
+        txtKode.setText(toSafeString(tableModel.getValueAt(row, 1)));
+        txtNama.setText(toSafeString(tableModel.getValueAt(row, 2)));
+        txtRak.setText(toSafeString(tableModel.getValueAt(row, 3)));
         lblFormTitle.setText("Edit Kategori #" + selectedId);
         btnSimpan.setText("Perbarui Kategori");
+    }
+
+    private String toSafeString(Object value) {
+        return value != null ? value.toString() : "";
     }
 
     public Kategori getFormKategori() {
